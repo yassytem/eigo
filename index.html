@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4338ca">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="英語学習">
+<title>英語学習ダッシュボード</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="logo">E</span><span>英語学習</span></div>
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-tab="study" role="tab">① 学習内容</button>
+    <button class="tab" data-tab="progress" role="tab">② 進捗管理</button>
+  </nav>
+  <button id="syncBtn" class="sync-pill" title="同期設定">
+    <span class="dot"></span><span id="syncLabel">未設定</span>
+  </button>
+</header>
+
+<main id="app"></main>
+
+<!-- ポップアップ（単語解説・追加） -->
+<div id="sheet" class="sheet hidden" aria-hidden="true">
+  <div class="sheet-backdrop" data-close></div>
+  <div class="sheet-body" role="dialog"></div>
+</div>
+<div id="toast" class="toast"></div>
+
+<script src="data/words_verbs.js"></script>
+<script src="data/words_nouns.js"></script>
+<script src="data/words_adj.js"></script>
+<script src="data/grammar.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
