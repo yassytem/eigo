@@ -2,15 +2,19 @@
 /* =========================================================
    英語学習ダッシュボード  (offline-first PWA + GitHub Gist sync)
    ========================================================= */
+const APP_VERSION = 'v5（自動再生・品詞/Day絞り込み）';
 const KEY = 'eigo001', PKEY = 'eigo001_prefs', SKEY = 'eigo001_sync';
 const GIST_FILE = 'eigo001-progress.json';
 const STATUSES = [
   { k: 'new', l: '未習中' }, { k: 'zero', l: '自信ゼロ' },
   { k: 'forget', l: '忘れそう' }, { k: 'done', l: '習得済み' }];
+const POS_CHIPS = [{ k: '動', l: '動詞' }, { k: '名', l: '名詞' }, { k: '形', l: '形容詞' }, { k: '副', l: '副詞' }, { k: 'other', l: 'その他' }];
+const posKey = p => ['動', '名', '形', '副'].includes(p) ? p : 'other';
 const FIELDS = [
   { k: 'word', l: '単語' }, { k: 'ipa', l: '発音' }, { k: 'audio', l: '音声' },
   { k: 'ja', l: '日本語訳' }, { k: 'ety', l: '語源' }, { k: 'ex', l: '例文' }];
-const BASE_WORDS = window.WORDS || [];
+const WORDS_FILE = 'eigo001-mywords.json', MKEY = 'eigo001_mywords';
+let BASE_WORDS = [];
 const GRAMMAR = window.GRAMMAR || [];
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -29,6 +33,8 @@ P.deviceId = P.deviceId || ('d' + Math.random().toString(36).slice(2, 9));
 P.fields = P.fields || { word: 1, ipa: 1, audio: 1, ja: 1, ety: 1, ex: 1 };
 P.st = P.st || { new: 1, zero: 1, forget: 1, done: 1 };
 P.src = P.src || { reg: 1, add: 1 };
+P.pos = P.pos || { '動': 1, '名': 1, '形': 1, '副': 1, other: 1 };
+P.day = P.day || '';
 P.rate = P.rate || 0.9;
 if (P.chunk === undefined) P.chunk = true;
 let SY = load(SKEY, {});
@@ -50,10 +56,25 @@ function bump(field, n = 1) {
 const statusOf = id => (S.words[id] && S.words[id].st) || 'new';
 
 /* ---------- dictionary helpers ---------- */
-const GLOSS = {};
-for (const w of BASE_WORDS) for (const a of (w.adv || [])) GLOSS[a.w.toLowerCase()] = a;
-for (const g of GRAMMAR) for (const e of g.examples) for (const a of (e.adv || [])) GLOSS[a.w.toLowerCase()] = a;
-const WMAP = {}; for (const w of BASE_WORDS) WMAP[w.w.toLowerCase()] = w;
+// 非公開の単語データ（Gistに置く。公開リポジトリには入れない）
+let MY = load(MKEY, null); // {version, updated, words:[...]}
+let GLOSS = {}, WMAP = {};
+function setupWords() {
+  const mine = (MY && MY.words || []).map(w => ({ ...w, ex: w.ex || '', adv: w.adv || [] }));
+  const mineSet = new Set(mine.map(w => w.w.toLowerCase()));
+  // 非公開データに同じ単語があれば、そっちを優先
+  BASE_WORDS = mine.concat((window.WORDS || []).filter(w => !mineSet.has(w.w.toLowerCase())));
+  GLOSS = {}; WMAP = {};
+  for (const w of BASE_WORDS) for (const a of (w.adv || [])) GLOSS[a.w.toLowerCase()] = a;
+  for (const g of GRAMMAR) for (const e of g.examples) for (const a of (e.adv || [])) GLOSS[a.w.toLowerCase()] = a;
+  for (const w of BASE_WORDS) WMAP[w.w.toLowerCase()] = w;
+}
+setupWords();
+function setMyWords(data, fromRemote) {
+  MY = data; localStorage.setItem(MKEY, JSON.stringify(MY));
+  if (!fromRemote) { SY.wordsDirty = 1; saveSY(); }
+  setupWords();
+}
 
 function customList() {
   return Object.entries(S.custom).filter(([, c]) => !c.del).map(([id, c]) => ({
@@ -127,10 +148,14 @@ function pickVoice() {
   const all = speechSynthesis.getVoices();
   const us = all.filter(v => /^en[-_]US/i.test(v.lang));
   voice = us.find(v => /Samantha|Google US|Aria|Jenny|Ava|Zira/i.test(v.name)) || us[0] || all.find(v => /^en/i.test(v.lang)) || null;
+  const ja = all.filter(v => /^ja/i.test(v.lang));
+  jaVoice = ja.find(v => /Kyoko|Nanami|Google 日本語|Haruka/i.test(v.name)) || ja[0] || null;
 }
+let jaVoice = null;
 if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
 function speak(text) {
   if (!('speechSynthesis' in window)) return toast('この端末は音声読み上げ非対応みたい');
+  apStop();
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
   u.lang = 'en-US'; if (voice) u.voice = voice; u.rate = P.rate;
@@ -158,7 +183,105 @@ function render() {
   if (r.sub === 'speaking') return renderSoon();
   renderEntrance();
 }
-window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
+window.addEventListener('hashchange', () => { apStop(); render(); window.scrollTo(0, 0); });
+
+/* ---------- 自動再生 ----------
+   表示項目の「単語・日本語訳・例文」のチェックで読み上げ内容が変わる
+   単語のみ        : 単語 →1秒→ 次
+   単語＋日本語訳  : 単語 →1秒→ 日本語 →1秒→ 次
+   単語＋訳＋例文  : 単語 →1秒→ 日本語 → 例文 → 例文の訳 →1秒→ 次
+   単語＋例文      : 単語 →1秒→ 例文 →1秒→ 次                      */
+let AP = null, apSeq = 0; // AP = { list, i, token }。tokenは再生ごとに一意（古いループを確実に止める）
+const wait = ms => new Promise(r => setTimeout(r, ms));
+function cleanJa(s) {
+  return String(s || '')
+    .replace(/\d+\.\s*/g, '')                          // 1. 2.
+    .replace(/[（(][^）)]*[A-Za-z][^）)]*[）)]/g, '')   // （⇔fail）（to ...）など英字入りの括弧
+    .replace(/～/g, '').replace(/［/g, '、').replace(/］/g, '')
+    .replace(/\.{2,}|…/g, '').replace(/\s+/g, ' ').trim();
+}
+function say(text, lang) {
+  return new Promise(res => {
+    if (!text) return res();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = lang;
+    if (lang === 'en-US') { if (voice) u.voice = voice; u.rate = P.rate; }
+    else { if (jaVoice) u.voice = jaVoice; u.rate = 1.05; }
+    let done = false; const fin = () => { if (!done) { done = true; res(); } };
+    u.onend = fin; u.onerror = fin;
+    setTimeout(fin, 4000 + text.length * 300); // 端末によってonendが来ない時の保険
+    speechSynthesis.speak(u);
+  });
+}
+function apStart() {
+  if (!('speechSynthesis' in window)) return toast('この端末は音声読み上げ非対応みたい');
+  const f = P.fields;
+  if (!f.word && !f.ja && !f.ex) return toast('表示項目の「単語・日本語訳・例文」のどれかにチェックを入れてね');
+  const list = filteredWords();
+  if (!list.length) return toast('再生する単語がない');
+  // 画面に見えている一番上のカードから開始
+  const cards = [...app.querySelectorAll('.wcard')];
+  const firstVisible = cards.find(c => c.getBoundingClientRect().bottom > 170);
+  const i = Math.max(0, firstVisible ? list.findIndex(w => w.id === firstVisible.dataset.id) : 0);
+  AP = { list, i, token: ++apSeq };
+  speechSynthesis.cancel();
+  apBar(); apRun(AP.token);
+}
+function apStop() {
+  if (!AP) return;
+  AP = null; speechSynthesis.cancel();
+  app.querySelectorAll('.wcard.playing').forEach(c => c.classList.remove('playing'));
+  const b = $('#apbar'); if (b) b.remove();
+  const btn = $('#apbtn'); if (btn) { btn.textContent = '▶ 自動再生'; btn.classList.remove('primary'); }
+}
+function apGo(delta) {
+  if (!AP) return;
+  AP.i = Math.min(AP.list.length - 1, Math.max(0, AP.i + delta));
+  AP.token = ++apSeq; speechSynthesis.cancel();
+  apRun(AP.token);
+}
+function apBar() {
+  let b = $('#apbar');
+  if (!b) { b = document.createElement('div'); b.id = 'apbar'; b.className = 'apbar'; document.body.appendChild(b); }
+  const w = AP.list[AP.i];
+  b.innerHTML = `<button class="icon-btn" data-act="apprev" title="前へ">⏮</button>
+    <div class="apinfo"><b>${esc(w.w)}</b><span>${AP.i + 1} / ${AP.list.length}${w.dayLabel ? ' ・ ' + esc(w.dayLabel) : ''}</span></div>
+    <button class="icon-btn" data-act="apnext" title="次へ">⏭</button>
+    <button class="btn sm primary" data-act="apstop">■ 停止</button>`;
+  const btn = $('#apbtn'); if (btn) { btn.textContent = '■ 停止'; btn.classList.add('primary'); }
+}
+function apMark(w) {
+  app.querySelectorAll('.wcard.playing').forEach(c => c.classList.remove('playing'));
+  const el = app.querySelector(`.wcard[data-id="${CSS.escape(w.id)}"]`);
+  if (el) { el.classList.add('playing'); el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+  apBar();
+}
+async function apRun(token) {
+  const alive = () => AP && AP.token === token;
+  while (alive() && AP.i < AP.list.length) {
+    const w = AP.list[AP.i], f = P.fields;
+    apMark(w);
+    let spoke = false;
+    if (f.word) { await say(w.w, 'en-US'); spoke = true; }
+    if (!alive()) return;
+    if (f.ja && w.ja) {
+      if (spoke) await wait(1000); if (!alive()) return;
+      await say(cleanJa(w.ja), 'ja-JP'); spoke = true; if (!alive()) return;
+      if (f.ex && w.ex) {                      // 日本語のすぐ後に例文＆訳
+        await say(w.ex, 'en-US'); if (!alive()) return;
+        if (w.exJa) await say(w.exJa, 'ja-JP');
+      }
+    } else if (f.ex && w.ex) {
+      if (spoke) await wait(1000); if (!alive()) return;
+      await say(w.ex, 'en-US');
+    }
+    if (!alive()) return;
+    await wait(1000);
+    if (!alive()) return;
+    AP.i++;
+  }
+  if (alive()) { apStop(); toast('自動再生おわり'); }
+}
 
 /* ---------- entrance ---------- */
 function renderEntrance() {
@@ -186,12 +309,14 @@ function renderSoon() {
 /* ---------- A: words ---------- */
 function filteredWords() {
   const q = query.trim().toLowerCase();
-  return allWords().filter(w => P.st[statusOf(w.id)] && P.src[w.added ? 'add' : 'reg'] &&
-    (!q || w.w.toLowerCase().includes(q) || (w.ja || '').includes(q)));
+  return allWords().filter(w => P.st[statusOf(w.id)] && P.src[w.added ? 'add' : 'reg'] && P.pos[posKey(w.pos)] &&
+    (!P.day || String(w.day) === P.day) &&
+    (!q || w.w.toLowerCase().includes(q) || (w.ja || '').includes(q) || (w.no && String(w.no) === q.replace(/^no\.?0*/, ''))));
 }
 function wordCard(w) {
   const f = P.fields, st = statusOf(w.id);
   return `<article class="card wcard ${st === 'done' ? 'done' : ''}" data-id="${esc(w.id)}">
+   ${w.no ? `<div class="wmeta">No.${String(w.no).padStart(5, '0')}${w.dayLabel ? ` ・ ${esc(w.dayLabel)}` : ''}</div>` : ''}
    <div class="whead">
      <input type="checkbox" data-act="done" ${st === 'done' ? 'checked' : ''} title="習得済みにする">
      ${f.word ? `<span class="wword">${esc(w.w)}</span><span class="wpos">${esc(w.pos)}</span>` : `<span class="wword muted">？？？</span>`}
@@ -210,20 +335,28 @@ function wordCard(w) {
    ${f.ex && w.ex ? exBlock('w:' + w.id, { en: w.ex, ja: w.exJa, kana: w.kana, hw: w.w, adv: w.adv, showJa: !!f.ja }) : ''}
   </article>`;
 }
+function dayOptions() {
+  const m = new Map();
+  for (const w of BASE_WORDS) if (w.day && !m.has(w.day)) m.set(w.day, w.dayLabel || `Day ${w.day}`);
+  return [...m.entries()].sort((a, b) => a[0] - b[0]);
+}
 function renderWords() {
   const chk = (k, l) => `<label class="chk"><input type="checkbox" data-act="fld" data-k="${k}" ${P.fields[k] ? 'checked' : ''}>${l}</label>`;
   app.innerHTML = `
   <div class="crumb"><button class="icon-btn" data-go="study">←</button><h2>A：単語</h2>
     <span style="margin-left:auto" class="row">
+      <button class="btn sm" id="apbtn" data-act="aptoggle">▶ 自動再生</button>
       <button class="btn sm" data-act="bulk">＋ まとめて追加</button>
     </span></div>
   <div class="filterbar collapsed" id="fbar">
     <div class="frow"><span class="lbl">表示項目</span>${FIELDS.map(f => chk(f.k, f.l)).join('')}</div>
+    <div class="frow"><span class="lbl">品詞</span>${POS_CHIPS.map(p => `<button class="chip ${P.pos[p.k] ? 'on' : ''}" data-act="posf" data-k="${p.k}">${p.l}</button>`).join('')}
+      ${dayOptions().length ? `<select id="dayf" class="daysel"><option value="">Day：すべて</option>${dayOptions().map(([d, l]) => `<option value="${d}" ${P.day === String(d) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>` : ''}</div>
     <div class="frow opt"><span class="lbl">状態</span>${STATUSES.map(s => `<button class="chip ${P.st[s.k] ? 'on' : ''}" data-act="stf" data-k="${s.k}">${s.l}</button>`).join('')}</div>
     <div class="frow opt"><span class="lbl">種類</span>
       <button class="chip ${P.src.reg ? 'on' : ''}" data-act="srcf" data-k="reg">登録単語</button>
       <button class="chip ${P.src.add ? 'on' : ''}" data-act="srcf" data-k="add">追加単語</button></div>
-    <div class="frow"><input type="search" id="q" placeholder="単語・意味で検索" value="${esc(query)}">
+    <div class="frow"><input type="search" id="q" placeholder="単語・意味・Noで検索" value="${esc(query)}">
       <button class="btn sm ftoggle" data-act="fbar">絞り込み ▾</button><span class="fcount" id="fcount"></span></div>
   </div>
   <div class="legend"><span><i style="background:var(--head)"></i>見出し語</span>
@@ -232,6 +365,7 @@ function renderWords() {
     <span>※例文の単語はどれでもタップで単語帳に追加できる</span></div>
   <div class="wlist" id="wlist"></div>`;
   $('#q').addEventListener('input', e => { query = e.target.value; renderWordList(); });
+  const ds = $('#dayf'); if (ds) ds.addEventListener('change', e => { P.day = e.target.value; savePrefs(); renderWordList(); });
   renderWordList();
 }
 function renderWordList() {
@@ -408,12 +542,14 @@ function renderProgress() {
   </div>
   <div class="card panel"><h3>データ</h3>
     <div class="row"><button class="btn" data-act="syncset">同期設定</button><button class="btn" data-act="export">バックアップ書き出し</button>
-    <label class="btn">バックアップ読み込み<input type="file" id="importf" accept=".json" hidden></label></div>
-    <p class="small muted">端末ID：${esc(P.deviceId)}</p>
+    <label class="btn">バックアップ読み込み<input type="file" id="importf" accept=".json" hidden></label>
+    <label class="btn">単語データ読み込み（非公開）<input type="file" id="wordsf" accept=".json" hidden></label></div>
+    <p class="small muted">非公開の単語データ：${MY && MY.words ? `${MY.words.length}語（${esc(MY.updated || '')}）${SY.wordsDirty ? ' ・ 未アップ' : ''}` : 'なし'} ／ 端末ID：${esc(P.deviceId)} ／ アプリ版：${APP_VERSION}</p>
   </div>`;
   drawChart($('#chart'), days);
   let mt; $('#memo').addEventListener('input', e => { clearTimeout(mt); mt = setTimeout(() => { S.memo[today()] = { text: e.target.value, t: now() }; save(); }, 600); });
   $('#importf').addEventListener('change', importFile);
+  $('#wordsf').addEventListener('change', importWords);
 }
 function drawChart(el, days) {
   const W = Math.max(300, el.clientWidth || 700), H = 190, padL = 30, padB = 22, padT = 10, plotH = H - padB - padT, plotW = W - padL;
@@ -495,7 +631,7 @@ async function sync(manual) {
   if (syncing) { syncAgain = true; return; }
   syncing = true; setSync('busy');
   try {
-    let remote = null;
+    let remote = null, remoteWords = null;
     if (!SY.gistId) {
       const list = await gh('/gists?per_page=100');
       const g = list.find(g => g.files && g.files[GIST_FILE]);
@@ -509,17 +645,29 @@ async function sync(manual) {
         if (f.truncated) txt = await (await fetch(f.raw_url, { cache: 'no-store' })).text();
         remote = JSON.parse(txt || '{}');
       }
+      const wf = g.files[WORDS_FILE];
+      if (wf) {
+        let txt = wf.content;
+        if (wf.truncated) txt = await (await fetch(wf.raw_url, { cache: 'no-store' })).text();
+        try { remoteWords = JSON.parse(txt); } catch { remoteWords = null; }
+      }
     }
+    // 単語データ：この端末で読み込んだ直後ならアップ、そうでなければGist側を採用
+    let wordsChanged = false;
+    const pushWords = SY.wordsDirty && MY;
+    if (!pushWords && remoteWords && canon(remoteWords) !== canon(MY)) { setMyWords(remoteWords, true); wordsChanged = true; }
     const merged = mergeState(S, remote || {});
     const mc = canon(merged);
-    if (!remote || mc !== canon(pick(remote))) {
+    if (!remote || mc !== canon(pick(remote)) || pushWords) {
       const files = { [GIST_FILE]: { content: JSON.stringify(merged) } };
+      if (pushWords) files[WORDS_FILE] = { content: JSON.stringify(MY) };
       if (SY.gistId) await gh('/gists/' + SY.gistId, { method: 'PATCH', body: JSON.stringify({ files }) });
       else { const g = await gh('/gists', { method: 'POST', body: JSON.stringify({ description: '英語学習アプリ 進捗データ（自動同期用）', public: false, files }) }); SY.gistId = g.id; }
     }
-    const changedLocal = mc !== canon(pick(S));
+    const changedLocal = mc !== canon(pick(S)) || wordsChanged;
     Object.assign(S, merged);
     localStorage.setItem(KEY, JSON.stringify(S));
+    if (pushWords) SY.wordsDirty = 0;
     SY.last = now(); SY.err = ''; saveSY(); setSync('ok');
     if (manual) toast('同期完了');
     if (changedLocal) {
@@ -553,6 +701,16 @@ function exportData() {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `eigo-backup-${today()}.json`; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
+function importWords(e) {
+  const f = e.target.files[0]; if (!f) return;
+  f.text().then(txt => {
+    const d = JSON.parse(txt);
+    if (!d || !Array.isArray(d.words) || !d.words.every(w => w.id && w.w && w.ja)) throw new Error('bad');
+    setMyWords(d);
+    render(); toast(`単語データ ${d.words.length}語を読み込んだ`);
+    sync(true);
+  }).catch(() => toast('読み込み失敗：単語データのJSONじゃないかも'));
+}
 function importFile(e) {
   const f = e.target.files[0]; if (!f) return;
   f.text().then(txt => { Object.assign(S, mergeState(S, JSON.parse(txt))); save(); render(); toast('バックアップを統合した'); })
@@ -579,6 +737,11 @@ document.addEventListener('click', e => {
     case 'tr': a.parentElement.querySelector('.exja').classList.toggle('hidden'); break;
     case 'st': { const st = a.dataset.st; setStatus(id, statusOf(id) === st ? 'new' : st); refreshCard(id); break; }
     case 'stf': P.st[a.dataset.k] = P.st[a.dataset.k] ? 0 : 1; savePrefs(); a.classList.toggle('on'); renderWordList(); break;
+    case 'aptoggle': if (AP) apStop(); else apStart(); break;
+    case 'apstop': apStop(); break;
+    case 'apnext': apGo(1); break;
+    case 'apprev': apGo(-1); break;
+    case 'posf': P.pos[a.dataset.k] = P.pos[a.dataset.k] ? 0 : 1; savePrefs(); a.classList.toggle('on'); renderWordList(); break;
     case 'srcf': P.src[a.dataset.k] = P.src[a.dataset.k] ? 0 : 1; savePrefs(); a.classList.toggle('on'); renderWordList(); break;
     case 'fbar': $('#fbar').classList.toggle('collapsed'); break;
     case 'bulk': openBulk(); break;
@@ -596,7 +759,7 @@ document.addEventListener('click', e => {
     case 'editc': openEditCustom(a.dataset.cid || id); break;
     case 'savec': { const c = S.custom[a.dataset.cid]; Object.assign(c, { w: $('#ew').value.trim() || c.w, ja: $('#eja').value, note: $('#enote').value, ex: $('#eex').value, t: now() }); save(); closeSheet(); render(); break; }
     case 'delc': if (confirm('この単語を削除する？')) { S.custom[a.dataset.cid] = { ...S.custom[a.dataset.cid], del: 1, t: now() }; save(); closeSheet(); render(); } break;
-    case 'jump': closeSheet(); query = a.dataset.w; P.st = { new: 1, zero: 1, forget: 1, done: 1 }; P.src = { reg: 1, add: 1 };
+    case 'jump': closeSheet(); query = a.dataset.w; P.st = { new: 1, zero: 1, forget: 1, done: 1 }; P.src = { reg: 1, add: 1 }; P.pos = { '動': 1, '名': 1, '形': 1, '副': 1, other: 1 }; P.day = '';
       if (parseHash().sub === 'words') renderWords(); else location.hash = 'study/words'; break;
     case 'chunk': P.chunk = !P.chunk; savePrefs(); render(); break;
     case 'ldone': { const lid = a.dataset.id, was = S.lessons[lid] && S.lessons[lid].done; S.lessons[lid] = { done: !was, t: now() }; if (!was) bump('l'); save(); render(); if (!was) toast('レッスン完了！'); break; }
@@ -632,7 +795,21 @@ document.addEventListener('visibilitychange', () => sync());
 setInterval(() => sync(), 5 * 60 * 1000);
 
 /* ---------- boot ---------- */
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js');
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    reg.update();
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update(); });
+  });
+  // 新しい版が入ったら1回だけ自動で再読み込み（再生中・入力中は避ける）
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || reloaded) return;
+    const busy = AP || sheetOpen() || (document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName));
+    if (busy) { toast('新しい版があるよ。アプリを開き直すと反映される'); return; }
+    reloaded = true; location.reload();
+  });
+}
 setSync(SY.token ? (navigator.onLine ? 'ok' : 'off') : 'none');
 render();
 sync();
