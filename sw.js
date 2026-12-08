@@ -1,5 +1,5 @@
 // オフライン用キャッシュ。ファイルを更新したら VERSION を上げる
-const VERSION = 'eigo001-v6';
+const VERSION = 'eigo001-v7';
 const ASSETS = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icon.svg',
   'data/words_verbs.js', 'data/words_nouns.js', 'data/words_adj.js', 'data/grammar.js'];
 

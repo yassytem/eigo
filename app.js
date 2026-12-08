@@ -2,7 +2,7 @@
 /* =========================================================
    英語学習ダッシュボード  (offline-first PWA + GitHub Gist sync)
    ========================================================= */
-const APP_VERSION = 'v5（自動再生・品詞/Day絞り込み）';
+const APP_VERSION = 'v6（No範囲検索）';
 const KEY = 'eigo001', PKEY = 'eigo001_prefs', SKEY = 'eigo001_sync';
 const GIST_FILE = 'eigo001-progress.json';
 const STATUSES = [
@@ -307,11 +307,24 @@ function renderSoon() {
 }
 
 /* ---------- A: words ---------- */
+// No指定の解釈：「200」→200番だけ、「200～」→200番以降、「～300」→300番まで、「200～300」→その範囲
+// 全角数字・「〜 ~ - ー」なども可。先頭の「No.」はあってもなくてもOK
+function parseNoQuery(q) {
+  const s = q.replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
+    .replace(/^no\.?\s*/i, '').replace(/\s+/g, '');
+  const m = s.match(/^(\d*)([～〜~\-－ー−–—]?)(\d*)$/);
+  if (!m || (!m[1] && !m[3])) return null;
+  const a = m[1] ? +m[1] : null, b = m[3] ? +m[3] : null;
+  if (!m[2]) return { min: a, max: a };        // 単独の番号
+  return { min: a ?? 1, max: b ?? Infinity };   // 範囲
+}
 function filteredWords() {
   const q = query.trim().toLowerCase();
+  const nq = q ? parseNoQuery(q) : null;
   return allWords().filter(w => P.st[statusOf(w.id)] && P.src[w.added ? 'add' : 'reg'] && P.pos[posKey(w.pos)] &&
     (!P.day || String(w.day) === P.day) &&
-    (!q || w.w.toLowerCase().includes(q) || (w.ja || '').includes(q) || (w.no && String(w.no) === q.replace(/^no\.?0*/, ''))));
+    (!q || (nq ? (w.no && w.no >= Math.min(nq.min, nq.max) && w.no <= Math.max(nq.min, nq.max))
+                : (w.w.toLowerCase().includes(q) || (w.ja || '').includes(q)))));
 }
 function wordCard(w) {
   const f = P.fields, st = statusOf(w.id);
@@ -356,7 +369,7 @@ function renderWords() {
     <div class="frow opt"><span class="lbl">種類</span>
       <button class="chip ${P.src.reg ? 'on' : ''}" data-act="srcf" data-k="reg">登録単語</button>
       <button class="chip ${P.src.add ? 'on' : ''}" data-act="srcf" data-k="add">追加単語</button></div>
-    <div class="frow"><input type="search" id="q" placeholder="単語・意味・Noで検索" value="${esc(query)}">
+    <div class="frow"><input type="search" id="q" placeholder="単語・意味・No（例 200～300）" value="${esc(query)}">
       <button class="btn sm ftoggle" data-act="fbar">絞り込み ▾</button><span class="fcount" id="fcount"></span></div>
   </div>
   <div class="legend"><span><i style="background:var(--head)"></i>見出し語</span>
