@@ -2,12 +2,15 @@
 /* =========================================================
    英語学習ダッシュボード  (offline-first PWA + GitHub Gist sync)
    ========================================================= */
-const APP_VERSION = 'v6（No範囲検索）';
+const APP_VERSION = 'v7（5段階チェック・円グラフ・カタカナ刷新）';
 const KEY = 'eigo001', PKEY = 'eigo001_prefs', SKEY = 'eigo001_sync';
 const GIST_FILE = 'eigo001-progress.json';
+// 内部キーは以前のまま（自信ゼロ→自信ゼロ、忘れそう→おそらく、習得→覚えた に自動で引き継がれる）
 const STATUSES = [
-  { k: 'new', l: '未習中' }, { k: 'zero', l: '自信ゼロ' },
-  { k: 'forget', l: '忘れそう' }, { k: 'done', l: '習得済み' }];
+  { k: 'new', l: '未チェック' }, { k: 'first', l: '初見' }, { k: 'zero', l: '自信ゼロ' },
+  { k: 'forget', l: 'おそらく' }, { k: 'done', l: '覚えた' }, { k: 'perfect', l: '完璧' }];
+const MARKS = STATUSES.filter(s => s.k !== 'new');           // カードに並べる5つ
+const isLearned = st => st === 'done' || st === 'perfect';   // 「覚えた」以上
 const POS_CHIPS = [{ k: '動', l: '動詞' }, { k: '名', l: '名詞' }, { k: '形', l: '形容詞' }, { k: '副', l: '副詞' }, { k: 'other', l: 'その他' }];
 const posKey = p => ['動', '名', '形', '副'].includes(p) ? p : 'other';
 const FIELDS = [
@@ -31,7 +34,8 @@ for (const k of ['words', 'custom', 'lessons', 'log', 'memo']) S[k] = S[k] || {}
 const P = load(PKEY, {});
 P.deviceId = P.deviceId || ('d' + Math.random().toString(36).slice(2, 9));
 P.fields = P.fields || { word: 1, ipa: 1, audio: 1, ja: 1, ety: 1, ex: 1 };
-P.st = P.st || { new: 1, zero: 1, forget: 1, done: 1 };
+P.st = P.st || {};
+for (const s of STATUSES) if (P.st[s.k] === undefined) P.st[s.k] = 1;
 P.src = P.src || { reg: 1, add: 1 };
 P.pos = P.pos || { '動': 1, '名': 1, '形': 1, '副': 1, other: 1 };
 P.day = P.day || '';
@@ -285,13 +289,13 @@ async function apRun(token) {
 
 /* ---------- entrance ---------- */
 function renderEntrance() {
-  const ws = allWords(), done = ws.filter(w => statusOf(w.id) === 'done').length;
+  const ws = allWords(), done = ws.filter(w => isLearned(statusOf(w.id))).length;
   const gd = GRAMMAR.filter(g => S.lessons[g.id] && S.lessons[g.id].done).length;
   const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
   app.innerHTML = `<div class="entrance">
     <button class="door" data-go="study/words"><div class="big">A</div><h3>単語</h3>
       <div class="muted small">Basic 4000語レベル ・ 発音／音声／語源／例文</div>
-      <div class="muted small">習得 ${done} / ${ws.length} 語（${pct(done, ws.length)}%）</div>
+      <div class="muted small">覚えた以上 ${done} / ${ws.length} 語（${pct(done, ws.length)}%）</div>
       <div class="meter"><i style="width:${pct(done, ws.length)}%"></i></div></button>
     <button class="door" data-go="study/grammar"><div class="big">B</div><h3>文法・フレーズ</h3>
       <div class="muted small">初級から順番に ・ スラッシュリーディング対応</div>
@@ -326,23 +330,23 @@ function filteredWords() {
     (!q || (nq ? (w.no && w.no >= Math.min(nq.min, nq.max) && w.no <= Math.max(nq.min, nq.max))
                 : (w.w.toLowerCase().includes(q) || (w.ja || '').includes(q)))));
 }
+function statusButtons(st, added) {
+  return `<div class="wst">${MARKS.map(s => `<button data-act="st" data-st="${s.k}" class="${st === s.k ? 'on' : ''}">${s.l}</button>`).join('')}
+    ${added ? `<button data-act="editc" title="編集">✎</button>` : ''}</div>`;
+}
 function wordCard(w) {
   const f = P.fields, st = statusOf(w.id);
-  return `<article class="card wcard ${st === 'done' ? 'done' : ''}" data-id="${esc(w.id)}">
+  return `<article class="card wcard ${isLearned(st) ? 'done' : ''}" data-id="${esc(w.id)}">
    ${w.no ? `<div class="wmeta">No.${String(w.no).padStart(5, '0')}${w.dayLabel ? ` ・ ${esc(w.dayLabel)}` : ''}</div>` : ''}
    <div class="whead">
-     <input type="checkbox" data-act="done" ${st === 'done' ? 'checked' : ''} title="習得済みにする">
-     ${f.word ? `<span class="wword">${esc(w.w)}</span><span class="wpos">${esc(w.pos)}</span>` : `<span class="wword muted">？？？</span>`}
-     ${f.ipa && w.ipa ? `<span class="wipa">${esc(w.ipa)}</span>` : ''}
-     ${f.audio ? `<button class="icon-btn" data-act="say" data-text="${esc(w.w)}" title="発音を再生">🔊</button>` : ''}
+     <input type="checkbox" data-act="done" ${isLearned(st) ? 'checked' : ''} title="覚えたにする">
+     ${f.word ? `<button class="wword" data-act="wpop" title="タップで意味・例文">${esc(w.w)}</button><span class="wpos">${esc(w.pos)}</span>`
+              : `<button class="wword muted" data-act="wpop">？？？</button>`}
+     ${f.ipa && w.ipa ? `<span class="wipa">${esc(w.ipa)}</span>` : '<span class="wipa"></span>'}
      ${w.added ? `<span class="wtag">追加</span>` : ''}
-     <div class="wst">
-       <button data-act="st" data-st="zero" class="${st === 'zero' ? 'on' : ''}">自信ゼロ</button>
-       <button data-act="st" data-st="forget" class="${st === 'forget' ? 'on' : ''}">忘れそう</button>
-       <button data-act="st" data-st="done" class="${st === 'done' ? 'on' : ''}">習得</button>
-       ${w.added ? `<button data-act="editc" title="編集">✎</button>` : ''}
-     </div>
+     ${f.audio ? `<button class="icon-btn" data-act="say" data-text="${esc(w.w)}" title="発音を再生">🔊</button>` : ''}
    </div>
+   ${statusButtons(st, w.added)}
    ${f.ja ? `<div class="wja">${esc(w.ja)}</div>` : ''}
    ${f.ety && w.ety ? `<div class="wety"><b>${w.etyLabel || '語源'}</b>${esc(w.ety)}</div>` : ''}
    ${f.ex && w.ex ? exBlock('w:' + w.id, { en: w.ex, ja: w.exJa, kana: w.kana, hw: w.w, adv: w.adv, showJa: !!f.ja }) : ''}
@@ -390,13 +394,30 @@ function refreshCard(id) {
   const el = app.querySelector(`.wcard[data-id="${CSS.escape(id)}"]`);
   const w = allWords().find(x => x.id === id);
   if (el && w) { const kanaOpen = el.querySelector('.kana:not(.hidden)'); el.outerHTML = wordCard(w); if (kanaOpen) app.querySelector(`.wcard[data-id="${CSS.escape(id)}"] .kana`)?.classList.remove('hidden'); }
+  // ポップアップ側のボタンも更新
+  const sw = document.querySelector(`.sheet-body [data-wid="${CSS.escape(id)}"] .wst`);
+  if (sw) sw.outerHTML = statusButtons(statusOf(id), w && w.added);
 }
 function setStatus(id, st) {
   const prev = statusOf(id);
   if (prev === st) return;
   S.words[id] = { st, t: now() };
-  bump('w'); if (st === 'done') bump('m');
+  bump('w'); if (isLearned(st) && !isLearned(prev)) bump('m');
   save();
+}
+// 見出し語タップ：日本語訳・例文・読み上げをポップアップで（日本語を隠している時の確認用）
+function openWordDetail(id) {
+  const w = allWords().find(x => x.id === id); if (!w) return;
+  openSheet(`<div data-wid="${esc(w.id)}">
+    ${w.no ? `<div class="wmeta">No.${String(w.no).padStart(5, '0')}${w.dayLabel ? ` ・ ${esc(w.dayLabel)}` : ''}</div>` : ''}
+    <h3>${esc(w.w)} <span class="wpos">${esc(w.pos)}</span>
+      <button class="icon-btn" data-act="say" data-text="${esc(w.w)}">🔊</button></h3>
+    ${w.ipa ? `<div class="wipa">${esc(w.ipa)}</div>` : ''}
+    <div class="wja" style="font-size:17px">${esc(w.ja)}</div>
+    ${w.ety ? `<div class="wety"><b>${w.etyLabel || '語源'}</b>${esc(w.ety)}</div>` : ''}
+    ${w.ex ? exBlock('w:' + w.id, { en: w.ex, ja: w.exJa, kana: w.kana, hw: w.w, adv: w.adv, showJa: true }) : ''}
+    <div style="margin-top:12px">${statusButtons(statusOf(w.id), w.added)}</div>
+  </div>`);
 }
 
 /* ---------- B: grammar ---------- */
@@ -505,12 +526,39 @@ function streak() {
   while (active(d)) { n++; d.setDate(d.getDate() - 1); }
   return n;
 }
+// ドーナツ型の円グラフ（中央に主要な数字、横に件数と割合の凡例）
+function donut(items, centerHtml, centerLabel) {
+  const total = items.reduce((s, x) => s + x.v, 0) || 1;
+  const R = 54, r = 34, C = 70;
+  const pt = (a, rad) => [C + rad * Math.sin(a), C - rad * Math.cos(a)];
+  let a0 = 0, paths = '';
+  const live = items.filter(x => x.v > 0);
+  for (const x of live) {
+    const a1 = a0 + x.v / total * Math.PI * 2;
+    const pctTxt = Math.round(x.v / total * 1000) / 10;
+    if (live.length === 1) {
+      paths += `<circle cx="${C}" cy="${C}" r="${(R + r) / 2}" fill="none" stroke="${x.c}" stroke-width="${R - r}" class="dseg"><title>${x.l} ${x.v}語（${pctTxt}%）</title></circle>`;
+    } else {
+      const large = a1 - a0 > Math.PI ? 1 : 0;
+      const [x1, y1] = pt(a0, R), [x2, y2] = pt(a1, R), [x3, y3] = pt(a1, r), [x4, y4] = pt(a0, r);
+      paths += `<path class="dseg" fill="${x.c}" d="M${x1},${y1} A${R},${R} 0 ${large} 1 ${x2},${y2} L${x3},${y3} A${r},${r} 0 ${large} 0 ${x4},${y4} Z"><title>${x.l} ${x.v}語（${pctTxt}%）</title></path>`;
+    }
+    a0 = a1;
+  }
+  return `<div class="donut">
+    <div class="dwrap"><svg viewBox="0 0 140 140" role="img" aria-label="${esc(centerLabel)}">${paths}</svg>
+      <div class="dcenter"><b>${centerHtml}</b><span>${esc(centerLabel)}</span></div></div>
+    <table class="dlegend">${items.map(x => `<tr><td><i style="background:${x.c}"></i>${esc(x.l)}</td><td>${x.v}語</td><td>${Math.round(x.v / total * 1000) / 10}%</td></tr>`).join('')}</table>
+  </div>`;
+}
 function renderProgress() {
   const ws = allWords();
-  const cnt = { new: 0, zero: 0, forget: 0, done: 0 };
-  ws.forEach(w => cnt[statusOf(w.id)]++);
-  const reg = BASE_WORDS.length, regDone = BASE_WORDS.filter(w => statusOf(w.id) === 'done').length;
-  const cus = customList(), cusDone = cus.filter(w => statusOf(w.id) === 'done').length;
+  const cnt = Object.fromEntries(STATUSES.map(s => [s.k, 0]));
+  ws.forEach(w => { const s = statusOf(w.id); cnt[s in cnt ? s : 'new']++; });
+  cnt.learned = cnt.done + cnt.perfect;
+  const checked = ws.length - cnt.new;
+  const reg = BASE_WORDS.length, regDone = BASE_WORDS.filter(w => isLearned(statusOf(w.id))).length;
+  const cus = customList(), cusDone = cus.filter(w => isLearned(statusOf(w.id))).length;
   const gram = GRAMMAR.filter(g => g.cat === '文法'), phr = GRAMMAR.filter(g => g.cat === 'フレーズ');
   const ld = arr => arr.filter(g => S.lessons[g.id] && S.lessons[g.id].done).length;
   const td = dayTotals(today());
@@ -519,26 +567,31 @@ function renderProgress() {
   const days = [];
   for (let i = 13; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); days.push({ d: ymd(d), date: d, ...dayTotals(ymd(d)) }); }
   const m14 = days.reduce((s, x) => s + x.m, 0), activeDays = days.filter(x => x.m > 0).length;
-  const remainW = ws.length - cnt.done;
-  let forecast = 'まだ予測できるデータなし（単語を「習得」にすると出る）';
+  const remainW = ws.length - cnt.learned;
+  let forecast = 'まだ予測できるデータなし（単語を「覚えた」「完璧」にすると出る）';
   if (m14 > 0) {
     const perDay = m14 / 14, left = Math.ceil(remainW / perDay);
     const fd = new Date(); fd.setDate(fd.getDate() + left);
-    forecast = remainW === 0 ? '単語は全部習得済み！' : `直近14日のペース（1日 ${perDay.toFixed(1)} 語）だと、残り ${remainW} 語は <b>約${left}日後（${fd.getMonth() + 1}/${fd.getDate()}）</b>に終わる見込み`;
+    forecast = remainW === 0 ? '単語は全部「覚えた」以上！' : `直近14日のペース（1日 ${perDay.toFixed(1)} 語）だと、残り ${remainW} 語は <b>約${left}日後（${fd.getMonth() + 1}/${fd.getDate()}）</b>に終わる見込み`;
   }
-  const segColors = { new: 'var(--st-new)', zero: 'var(--st-zero)', forget: 'var(--st-forget)', done: 'var(--st-done)' };
   const logDays = Object.keys(S.log).concat(Object.keys(S.memo)).filter((v, i, a) => a.indexOf(v) === i).sort().reverse().slice(0, 30);
 
   app.innerHTML = `
   <div class="tiles">
-    <div class="card tile"><div class="k">単語 習得</div><div class="v">${cnt.done}<small> / ${ws.length}</small></div><div class="sub">${pct(cnt.done, ws.length)}% 完了</div></div>
+    <div class="card tile"><div class="k">単語 覚えた以上</div><div class="v">${cnt.learned}<small> / ${ws.length}</small></div><div class="sub">${pct(cnt.learned, ws.length)}% 完了</div></div>
     <div class="card tile"><div class="k">文法・フレーズ 完了</div><div class="v">${ld(GRAMMAR)}<small> / ${GRAMMAR.length}</small></div><div class="sub">${pct(ld(GRAMMAR), GRAMMAR.length)}% 完了</div></div>
     <div class="card tile"><div class="k">連続学習</div><div class="v">${streak()}<small> 日</small></div><div class="sub">今日の分を含む</div></div>
     <div class="card tile"><div class="k">今日の学習</div><div class="v">${Math.round(td.sec / 60)}<small> 分</small></div><div class="sub">単語 ${td.w} ・ 文法 ${td.l} ・ 追加 ${td.a}</div></div>
   </div>
-  <div class="card panel"><h3>単語のステータス分布</h3>
-    <div class="seg">${STATUSES.map(s => cnt[s.k] ? `<i style="width:${cnt[s.k] / ws.length * 100}%;background:${segColors[s.k]}" title="${s.l} ${cnt[s.k]}語"></i>` : '').join('')}</div>
-    <div class="seg-legend">${STATUSES.map(s => `<span><i style="background:${segColors[s.k]}"></i>${s.l} ${cnt[s.k]}語</span>`).join('')}</div>
+  <div class="pies">
+    <div class="card panel"><h3>① チェック済みの割合（全${ws.length}語）</h3>
+      ${donut([{ k: 'checked', l: 'チェック済み', v: checked, c: 'var(--primary)' }, { k: 'none', l: '未チェック', v: cnt.new, c: 'var(--st-new)' }],
+        `${pct(checked, ws.length)}<small>%</small>`, 'チェック済み')}
+    </div>
+    <div class="card panel"><h3>② チェック中の内訳（${checked}語）</h3>
+      ${checked ? donut(MARKS.map(s => ({ k: s.k, l: s.l, v: cnt[s.k], c: `var(--st-${s.k})` })), `${checked}<small>語</small>`, 'チェック中')
+                : '<div class="empty">まだチェックした単語がない</div>'}
+    </div>
   </div>
   <div class="card panel"><h3>コンテンツ終了までの進捗</h3>
     ${[['登録単語', regDone, reg], ['追加単語', cusDone, cus.length], ['文法', ld(gram), gram.length], ['フレーズ', ld(phr), phr.length]].map(([n, a, b]) =>
@@ -677,15 +730,21 @@ async function sync(manual) {
       if (SY.gistId) await gh('/gists/' + SY.gistId, { method: 'PATCH', body: JSON.stringify({ files }) });
       else { const g = await gh('/gists', { method: 'POST', body: JSON.stringify({ description: '英語学習アプリ 進捗データ（自動同期用）', public: false, files }) }); SY.gistId = g.id; }
     }
-    const changedLocal = mc !== canon(pick(S)) || wordsChanged;
-    Object.assign(S, merged);
+    // 通信中（数百ms〜数秒）にユーザーが押したチェックを消さないよう、今の端末データともう一度マージする
+    // （以前は通信前の内容で上書きしていたため、押した直後にチェックが外れることがあった）
+    const latest = mergeState(S, merged);
+    const changedLocal = canon(latest) !== canon(pick(S)) || wordsChanged;
+    if (canon(latest) !== mc) syncAgain = true; // 通信中に変更があった→もう一度アップ
+    Object.assign(S, latest);
     localStorage.setItem(KEY, JSON.stringify(S));
     if (pushWords) SY.wordsDirty = 0;
     SY.last = now(); SY.err = ''; saveSY(); setSync('ok');
     if (manual) toast('同期完了');
     if (changedLocal) {
       const typing = document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName);
-      if (sheetOpen() || typing) pendingRender = true; else render();
+      if (sheetOpen() || typing || AP) pendingRender = true;
+      else if (parseHash().sub === 'words' && $('#wlist')) renderWordList(); // スクロール位置を保ったまま反映
+      else render();
     }
   } catch (e) {
     console.error(e); SY.err = String(e.message || e); saveSY(); setSync(navigator.onLine ? 'err' : 'off');
@@ -743,12 +802,14 @@ document.addEventListener('click', e => {
   const tok = e.target.closest('.tok');
   if (tok) { const box = tok.closest('.exbox'); openWordSheet(tok.dataset.w, box && box.dataset.ctx); return; }
   const a = e.target.closest('[data-act]'); if (!a) return;
-  const act = a.dataset.act, card = a.closest('.wcard'), id = card && card.dataset.id;
+  const act = a.dataset.act, card = a.closest('.wcard') || a.closest('[data-wid]');
+  const id = card && (card.dataset.id || card.dataset.wid);
   switch (act) {
     case 'say': speak(a.dataset.text); break;
     case 'kana': a.closest('.exbox').querySelector('.kana').classList.toggle('hidden'); a.classList.toggle('primary'); break;
     case 'tr': a.parentElement.querySelector('.exja').classList.toggle('hidden'); break;
     case 'st': { const st = a.dataset.st; setStatus(id, statusOf(id) === st ? 'new' : st); refreshCard(id); break; }
+    case 'wpop': openWordDetail(id); break;
     case 'stf': P.st[a.dataset.k] = P.st[a.dataset.k] ? 0 : 1; savePrefs(); a.classList.toggle('on'); renderWordList(); break;
     case 'aptoggle': if (AP) apStop(); else apStart(); break;
     case 'apstop': apStop(); break;
@@ -772,7 +833,7 @@ document.addEventListener('click', e => {
     case 'editc': openEditCustom(a.dataset.cid || id); break;
     case 'savec': { const c = S.custom[a.dataset.cid]; Object.assign(c, { w: $('#ew').value.trim() || c.w, ja: $('#eja').value, note: $('#enote').value, ex: $('#eex').value, t: now() }); save(); closeSheet(); render(); break; }
     case 'delc': if (confirm('この単語を削除する？')) { S.custom[a.dataset.cid] = { ...S.custom[a.dataset.cid], del: 1, t: now() }; save(); closeSheet(); render(); } break;
-    case 'jump': closeSheet(); query = a.dataset.w; P.st = { new: 1, zero: 1, forget: 1, done: 1 }; P.src = { reg: 1, add: 1 }; P.pos = { '動': 1, '名': 1, '形': 1, '副': 1, other: 1 }; P.day = '';
+    case 'jump': closeSheet(); query = a.dataset.w; P.st = Object.fromEntries(STATUSES.map(s => [s.k, 1])); P.src = { reg: 1, add: 1 }; P.pos = { '動': 1, '名': 1, '形': 1, '副': 1, other: 1 }; P.day = '';
       if (parseHash().sub === 'words') renderWords(); else location.hash = 'study/words'; break;
     case 'chunk': P.chunk = !P.chunk; savePrefs(); render(); break;
     case 'ldone': { const lid = a.dataset.id, was = S.lessons[lid] && S.lessons[lid].done; S.lessons[lid] = { done: !was, t: now() }; if (!was) bump('l'); save(); render(); if (!was) toast('レッスン完了！'); break; }
