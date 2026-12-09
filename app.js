@@ -2,7 +2,7 @@
 /* =========================================================
    英語学習ダッシュボード  (offline-first PWA + GitHub Gist sync)
    ========================================================= */
-const APP_VERSION = 'v7（5段階チェック・円グラフ・カタカナ刷新）';
+const APP_VERSION = 'v8（自動再生ボタン固定）';
 const KEY = 'eigo001', PKEY = 'eigo001_prefs', SKEY = 'eigo001_sync';
 const GIST_FILE = 'eigo001-progress.json';
 // 内部キーは以前のまま（自信ゼロ→自信ゼロ、忘れそう→おそらく、習得→覚えた に自動で引き継がれる）
@@ -362,7 +362,6 @@ function renderWords() {
   app.innerHTML = `
   <div class="crumb"><button class="icon-btn" data-go="study">←</button><h2>A：単語</h2>
     <span style="margin-left:auto" class="row">
-      <button class="btn sm" id="apbtn" data-act="aptoggle">▶ 自動再生</button>
       <button class="btn sm" data-act="bulk">＋ まとめて追加</button>
     </span></div>
   <div class="filterbar collapsed" id="fbar">
@@ -373,7 +372,8 @@ function renderWords() {
     <div class="frow opt"><span class="lbl">種類</span>
       <button class="chip ${P.src.reg ? 'on' : ''}" data-act="srcf" data-k="reg">登録単語</button>
       <button class="chip ${P.src.add ? 'on' : ''}" data-act="srcf" data-k="add">追加単語</button></div>
-    <div class="frow"><input type="search" id="q" placeholder="単語・意味・No（例 200～300）" value="${esc(query)}">
+    <div class="frow"><button class="btn sm ${AP ? 'primary' : ''}" id="apbtn" data-act="aptoggle" style="flex:none">${AP ? '■ 停止' : '▶ 自動再生'}</button>
+      <input type="search" id="q" placeholder="単語・意味・No（例 200～300）" value="${esc(query)}">
       <button class="btn sm ftoggle" data-act="fbar">絞り込み ▾</button><span class="fcount" id="fcount"></span></div>
   </div>
   <div class="legend"><span><i style="background:var(--head)"></i>見出し語</span>
