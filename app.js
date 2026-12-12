@@ -2,7 +2,7 @@
 /* =========================================================
    英語学習ダッシュボード  (offline-first PWA + GitHub Gist sync)
    ========================================================= */
-const APP_VERSION = 'v9（おさるの教材）';
+const APP_VERSION = 'v10（おさるの教材 全6コース）';
 const KEY = 'eigo001', PKEY = 'eigo001_prefs', SKEY = 'eigo001_sync';
 const GIST_FILE = 'eigo001-progress.json';
 // 内部キーは以前のまま（自信ゼロ→自信ゼロ、忘れそう→おそらく、習得→覚えた に自動で引き継がれる）
@@ -137,8 +137,21 @@ function lookup(w) {
   for (const c of lemmas(w)) if (GLOSS[c]) return { type: 'gloss', e: GLOSS[c], base: c };
   return null;
 }
+const HEAD_SKIP = new Set(['a', 'an', 'the', 'one', "one's", 'oneself', 'sb', 'sth', 'be', 'to', 'of']);
+const IRREG = { go: 'went gone', come: 'came', get: 'got gotten', take: 'took taken', run: 'ran', bring: 'brought', keep: 'kept', leave: 'left',
+  see: 'saw seen', hold: 'held', break: 'broke broken', make: 'made', give: 'gave given', grow: 'grew grown', know: 'knew known', think: 'thought',
+  tell: 'told', say: 'said', speak: 'spoke spoken', hear: 'heard', feel: 'felt', catch: 'caught', build: 'built', become: 'became', have: 'had has',
+  drive: 'drove driven', spread: 'spread', carry: 'carried', fall: 'fell fallen', stand: 'stood', find: 'found', set: 'set', put: 'put', cut: 'cut' };
+const irregular = (tok, base) => !!IRREG[base] && IRREG[base].split(' ').includes(tok);
 function isHead(tok, hw) {
   hw = hw.toLowerCase();
+  if (/\s/.test(hw)) { // 熟語：構成する語それぞれでハイライト（冠詞などは除く）
+    const parts = hw.split(/\s+/).filter(p => !HEAD_SKIP.has(p) && /^[a-z']+$/.test(p));
+    if (!parts.length) parts.push(...hw.split(/\s+/));
+    return parts.some(p => isHead(tok, p));
+  }
+  if (irregular(tok, hw)) return true;
+  if (hw.length <= 3) return [hw, hw + 's', hw + 'es', hw + 'ing', hw + 'ed', hw + hw.slice(-1) + 'ing', hw + hw.slice(-1) + 'ed'].includes(tok); // up/on/go などは誤爆しやすいので厳密に
   if (tok === hw) return true;
   const stem = hw.length > 3 ? hw.replace(/(e|y)$/, '') : hw;
   return tok.startsWith(stem) && tok.length <= hw.length + 4;

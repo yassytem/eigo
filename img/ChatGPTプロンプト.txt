@@ -1,17 +1,18 @@
-【ChatGPTにそのまま貼るプロンプト】
+【Copilot（または ChatGPT）にそのまま貼るプロンプト】
 
-横長（16:9）のイラストを作って。
-寿司屋の大将「やすし」が、カウンター越しにお寿司（マグロの握り）を握りながら、こっちに向かって笑顔で "Hey Omachi!" と言っている場面。
+Create a square illustration (1:1) for a mobile app's top screen, in a dynamic, high-energy Japanese manga / pachinko-poster style with thick black outlines and vivid colors.
 
-・人物：日本人男性、30〜40代、短髪の黒髪、奥二重の目、薄い褐色の肌、明るく元気な笑顔
-・服装：白い調理衣（衿は藍色）、白地に藍のねじりハチマキ（横で結んで端がピンと立っている）
-・手元：両手で握りを握っている途中。手前に白木のカウンターと、ゲタに乗った握り2〜3貫
-・吹き出し：人物の右上に白い丸い吹き出し、太字で "Hey Omachi!"（Omachi! は朱色）
-・背景：深い藍色（#1e1b4b〜#4338ca）に、うっすら青海波の模様。のれん風
-・画風：フラットでおしゃれなベクターイラスト風、アプリのトップ画面向け。人物と吹き出しは画面の右半分に寄せて、左半分はロゴと文字を置くので空けておく
-・文字は "Hey Omachi!" 以外入れないで
+Character: an original Japanese sushi chef named Yasushi, in his 30s, with a very short black crew cut (short spiky sports-cut hair), single-lidded / slightly hooded eyes (not big anime eyes), thick confident eyebrows, light brown tanned skin, and a huge open-mouthed grin as if shouting.
+Outfit: a white sushi-chef coat with an indigo collar, plus a red-and-white twisted headband (nejiri hachimaki) tied at the side with the ends flaring up.
+Pose: leaning toward the viewer and thrusting one hand forward in strong foreshortening, holding out a big tuna nigiri. The Japanese hiragana "や" is written in bold white on top of the tuna. His other hand gives a thumbs-up. He should look like he is jumping out of the picture.
+Speech bubble: a jagged, explosive speech bubble at the upper right that says "Hey Omachi!" in bold letters, with "Omachi!" in red.
+Background: a solid deep indigo (#1e1b4b) with a faint seigaiha (wave) pattern and white speed lines radiating from behind him. Keep the edges plain indigo so the image blends into a dark indigo app background.
+Composition: put the character on the right 2/3 of the image and leave the upper-left corner fairly empty (a logo will overlap there).
+No other text except "Hey Omachi!" and "や".
+
+（日本語メモ：元気いっぱいの漫画・パチンコポスター風。短いスポーツ刈り、奥二重、薄褐色肌、紅白のねじりハチマキ、ネタに「や」の握りをこっちに突き出して飛び出してくる構図、ギザギザ吹き出しに "Hey Omachi!"、背景は濃い藍＋青海波＋集中線）
 
 ――――――――
-できた画像は「yasushi.png」という名前で保存して、
+できた画像を「yasushi.png」という名前で保存して、
 GitHub の eigo リポジトリの img フォルダにアップロードすれば、アプリが自動でそっちを使う。
-（置かなければ今のSVGイラストのまま）
+（ふちは自動でぼかして藍色の背景に溶け込ませる。置かなければ今のSVGイラストのまま）
