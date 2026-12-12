@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 140">
+  <!-- やすしの英語！ ロゴ（マーク＋ロゴタイプ） -->
+  <image href="icon.svg" x="6" y="10" width="120" height="120"/>
+  <text x="146" y="56" font-family="'Hiragino Mincho ProN','Yu Mincho','YuMincho','Noto Serif JP',serif" font-weight="800" font-size="30" fill="#1e1b4b" letter-spacing="4">やすしの</text>
+  <text x="142" y="118" font-family="'Hiragino Mincho ProN','Yu Mincho','YuMincho','Noto Serif JP',serif" font-weight="900" font-size="64" fill="#1e1b4b" letter-spacing="2">英語<tspan fill="#e2483d">！</tspan></text>
+  <rect x="146" y="68" width="200" height="4" rx="2" fill="#e2483d"/>
+  <text x="352" y="74" font-family="'Arial Black','Segoe UI',Arial,sans-serif" font-weight="900" font-size="14" fill="#b07a3c" letter-spacing="2">EST. 2026</text>
+</svg>

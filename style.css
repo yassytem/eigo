@@ -66,7 +66,7 @@ main{max-width:980px;margin:0 auto;padding:16px max(14px,env(safe-area-inset-lef
 .chip.on{background:var(--primary-soft);border-color:var(--primary);color:var(--primary);font-weight:700}
 
 /* ---------- entrance ---------- */
-.entrance{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.entrance{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}
 @media (max-width:700px){.entrance{grid-template-columns:1fr}}
 .door{border:1px solid var(--line);background:var(--surface);border-radius:18px;padding:22px 20px;text-align:left;
   box-shadow:var(--shadow);display:flex;flex-direction:column;gap:8px;min-height:170px;transition:transform .12s}
@@ -234,3 +234,62 @@ table.log td.memo{color:var(--text2);max-width:260px;overflow:hidden;text-overfl
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);background:var(--text);color:var(--bg);
   padding:9px 16px;border-radius:999px;font-size:13.5px;opacity:0;pointer-events:none;transition:.2s;z-index:60}
 .toast.show{opacity:1;transform:translateX(-50%)}
+
+/* ---------- おさるの教材 ---------- */
+.door.osaru .big{font-size:32px}
+.ocourses{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+@media (max-width:700px){.ocourses{grid-template-columns:1fr}}
+.ocourse{display:flex;gap:14px;align-items:flex-start;text-align:left;padding:16px;color:inherit;font:inherit}
+.ocourse.soon{opacity:.6}
+.ocourse .oicon{font-size:30px;line-height:1}
+.ocourse .obody{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.ocourse h3{margin:0;font-size:17px}
+.ocourse .meter{height:6px;background:var(--surface2);border-radius:3px;overflow:hidden;margin-top:4px}
+.ocourse .meter i{display:block;height:100%;background:var(--primary);border-radius:3px}
+.qbadge{display:inline-block;font-size:11px;font-weight:700;padding:1px 7px;border-radius:999px;background:var(--surface2);color:var(--text3);vertical-align:2px;white-space:nowrap}
+.qbadge.ok{background:var(--primary-soft);color:var(--primary)}
+.olead{font-size:15.5px;font-weight:600;background:var(--primary-soft);border-radius:10px;padding:10px 12px;margin:8px 0}
+.otable{border-collapse:collapse;margin:10px 0;font-size:13.5px;min-width:100%}
+.otable th,.otable td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+.otable th{background:var(--surface2)}
+.onote{margin-top:4px}
+.oquizbox{margin-top:16px;padding:14px;border:2px solid var(--primary-soft);border-radius:12px}
+.osets h3{margin:0 0 10px;font-size:15px}
+.osets{padding:14px;margin-bottom:12px}
+.osetgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px}
+.oset{border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:8px 6px;display:flex;flex-direction:column;align-items:center;gap:2px;font:inherit;color:inherit}
+.oset b{font-size:14px} .oset span{font-size:11.5px;color:var(--text3)}
+.oset.ok{background:var(--primary-soft);border-color:var(--primary)} .oset.ok span{color:var(--primary);font-weight:700}
+/* 問題 */
+.qprog{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--text2);margin-bottom:10px;font-variant-numeric:tabular-nums}
+.qprog .bar{flex:1;height:8px;background:var(--surface2);border-radius:4px;overflow:hidden}
+.qprog .bar i{display:block;height:100%;background:var(--primary)}
+.qcard{padding:18px}
+.qkind{font-size:12.5px;font-weight:700;color:var(--primary);margin-bottom:10px}
+.qen{font-size:20px;line-height:1.7;font-weight:600}
+.qblank{display:inline-block;min-width:64px;border-bottom:3px solid var(--primary);text-align:center;padding:0 6px;color:var(--primary)}
+.qblank.ok{color:var(--ok);border-color:var(--ok)} .qblank.ng{color:var(--danger);border-color:var(--danger)}
+.qja{color:var(--text2);margin-top:6px;font-size:14px} .qja.big{font-size:17px;color:inherit;font-weight:600;margin:0 0 12px}
+.qchoices{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:16px}
+@media (max-width:420px){.qchoices{grid-template-columns:1fr}}
+.qchoice{border:1.5px solid var(--line);background:var(--surface);border-radius:12px;padding:12px;font-size:16px;font-weight:600;color:inherit;text-align:center}
+.qchoice:not(:disabled):hover{border-color:var(--primary)}
+.qchoice.ok{border-color:var(--ok);background:color-mix(in srgb,var(--ok) 12%,var(--surface));color:var(--ok)}
+.qchoice.ng{border-color:var(--danger);background:color-mix(in srgb,var(--danger) 10%,var(--surface));color:var(--danger)}
+.qline{min-height:56px;border:2px dashed var(--line);border-radius:12px;padding:8px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:12px}
+.qline.ok{border-style:solid;border-color:var(--ok)} .qline.ng{border-style:solid;border-color:var(--danger)}
+.qpool{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;min-height:10px}
+.qchip{border:1.5px solid var(--line);background:var(--surface2);border-radius:10px;padding:8px 12px;font-size:16px;font-weight:600;color:inherit}
+.qline .qchip{background:var(--primary-soft);border-color:var(--primary)}
+.qres{margin-top:16px;padding:14px;border-radius:12px;background:var(--surface2)}
+.qmark{font-size:18px;font-weight:800;margin-bottom:6px}
+.qres.ok .qmark{color:var(--ok)} .qres.ng .qmark{color:var(--danger)}
+.qans{display:flex;align-items:center;gap:8px;font-weight:600;font-size:16px}
+.qexp{margin-top:8px;font-size:14px;color:var(--text2)}
+.qsum{text-align:center}
+.qscore{font-size:52px;font-weight:800;color:var(--text2);font-variant-numeric:tabular-nums}
+.qscore.ok{color:var(--primary)} .qscore small{font-size:22px;color:var(--text3)}
+.qwrong{text-align:left;margin-top:16px}
+.qwrong h3{font-size:15px;margin:0 0 6px}
+.qwi{padding:10px 0;border-top:1px dashed var(--line);display:flex;flex-direction:column;gap:3px}
+.btn:disabled{opacity:.45;cursor:default}

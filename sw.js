@@ -1,6 +1,8 @@
 // オフライン用キャッシュ。ファイルを更新したら VERSION を上げる
-const VERSION = 'eigo001-v9';
+const VERSION = 'eigo001-v11';
+// img/yasushi.png（ChatGPTの絵）は無くても動くようにリストに入れない（置けば初回表示時に自動でキャッシュされる）
 const ASSETS = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icon.svg',
+  'brand.css', 'brand.js', 'logo.svg', 'img/yasushi.svg',
   'data/words_verbs.js', 'data/words_nouns.js', 'data/words_adj.js', 'data/grammar.js'];
 
 self.addEventListener('install', e => {

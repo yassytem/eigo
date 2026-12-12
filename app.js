@@ -2,7 +2,7 @@
 /* =========================================================
    英語学習ダッシュボード  (offline-first PWA + GitHub Gist sync)
    ========================================================= */
-const APP_VERSION = 'v8（自動再生ボタン固定）';
+const APP_VERSION = 'v9（おさるの教材）';
 const KEY = 'eigo001', PKEY = 'eigo001_prefs', SKEY = 'eigo001_sync';
 const GIST_FILE = 'eigo001-progress.json';
 // 内部キーは以前のまま（自信ゼロ→自信ゼロ、忘れそう→おそらく、習得→覚えた に自動で引き継がれる）
@@ -30,7 +30,7 @@ function load(k, def) { try { return JSON.parse(localStorage.getItem(k)) || def;
 /* ---------- state ---------- */
 // S = 同期されるデータ / P = 端末ごとの表示設定 / SY = 同期設定
 let S = load(KEY, {});
-for (const k of ['words', 'custom', 'lessons', 'log', 'memo']) S[k] = S[k] || {};
+for (const k of ['words', 'custom', 'lessons', 'log', 'memo', 'quiz']) S[k] = S[k] || {};
 const P = load(PKEY, {});
 P.deviceId = P.deviceId || ('d' + Math.random().toString(36).slice(2, 9));
 P.fields = P.fields || { word: 1, ipa: 1, audio: 1, ja: 1, ety: 1, ex: 1 };
@@ -79,6 +79,36 @@ function setMyWords(data, fromRemote) {
   if (!fromRemote) { SY.wordsDirty = 1; saveSY(); }
   setupWords();
 }
+
+// おさるの教材（非公開。単語データと同じくGistに置く）
+const OSARU_FILE = 'eigo001-osaru.json', OKEY = 'eigo001_osaru';
+const OSARU_COURSES = [
+  { id: 'gram', title: '英文法', icon: '📘', desc: '文型〜関係代名詞 ・ 章ごとの要約＋復習問題', type: 'chapters' },
+  { id: 'verbs', title: '基本動詞50', icon: '🏃', desc: 'コアイメージで覚える ・ 単語帳＋小テスト', type: 'cards', pos: '動詞' },
+  { id: 'preps', title: '前置詞44', icon: '🧭', desc: '本当の意味をイメージで ・ 単語帳＋小テスト', type: 'cards', pos: '前置詞' },
+  { id: 'idioms', title: '英熟語100', icon: '🧩', desc: '熟語＋例文100個 ・ 単語帳＋小テスト', type: 'cards', pos: '熟語' },
+  { id: 'roots', title: '語源', icon: '🌱', desc: '接頭辞・語根で語彙を増やす ・ 要約＋復習問題', type: 'chapters' },
+  { id: 'koukou', title: '高校英語', icon: '🎓', desc: '仮定法・関係詞・分詞構文・比較の発展', type: 'chapters' }];
+let OS = load(OKEY, null); // {version, updated, courses:{gram:{chapters:[...]}, verbs:{items:[...]}, ...}}
+let OITEMS = {};           // 単語帳形式の項目 id → item
+function setupOsaru() {
+  OITEMS = {};
+  for (const c of OSARU_COURSES) for (const it of osaruItems(c.id)) OITEMS[it.id] = it;
+}
+function osaruCourse(cid) { return (OS && OS.courses && OS.courses[cid]) || null; }
+function osaruChapters(cid) { const c = osaruCourse(cid); return (c && c.chapters) || []; }
+function osaruItems(cid) {
+  const c = osaruCourse(cid), meta = OSARU_COURSES.find(x => x.id === cid);
+  return ((c && c.items) || []).map((it, i) => ({ ...it, pos: it.pos || meta.pos, ety: it.core || it.ety || '', etyLabel: it.core ? 'コア' : '語源',
+    adv: it.adv || [], osaru: cid, oi: i + 1 }));
+}
+setupOsaru();
+function setOsaru(data, fromRemote) {
+  OS = data; localStorage.setItem(OKEY, JSON.stringify(OS));
+  if (!fromRemote) { SY.osaruDirty = 1; saveSY(); }
+  setupOsaru();
+}
+const findWord = id => OITEMS[id] || allWords().find(x => x.id === id);
 
 function customList() {
   return Object.entries(S.custom).filter(([, c]) => !c.del).map(([id, c]) => ({
@@ -140,8 +170,9 @@ function exBlock(ctx, { en, ja, kana, hw, adv, showJa = true }) {
 }
 function ctxData(ctx) {
   const [t, id, idx] = ctx.split(':');
-  if (t === 'w') { const w = allWords().find(x => x.id === id); return w && { en: w.ex, ja: w.exJa, adv: w.adv, src: `単語「${w.w}」の例文` }; }
+  if (t === 'w') { const w = findWord(id); return w && { en: w.ex, ja: w.exJa, adv: w.adv, src: `単語「${w.w}」の例文` }; }
   if (t === 'g') { const g = GRAMMAR.find(x => x.id === id); const e = g && g.examples[+idx]; return e && { en: e.en, ja: e.ja, adv: e.adv, src: `${g.title}` }; }
+  if (t === 'o') { const ch = findChapter(id); const e = ch && ch.c.examples[+idx]; return e && { en: e.en, ja: e.ja, adv: e.adv, src: `おさる：${ch.c.title}` }; }
   return null;
 }
 
@@ -170,24 +201,33 @@ function speak(text) {
 let toastT;
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2200); }
 function openSheet(html) { const s = $('#sheet'); $('.sheet-body', s).innerHTML = html; s.classList.remove('hidden'); s.setAttribute('aria-hidden', 'false'); }
-function closeSheet() { const s = $('#sheet'); s.classList.add('hidden'); s.setAttribute('aria-hidden', 'true'); if (pendingRender) { pendingRender = false; render(); } }
+function closeSheet() { const s = $('#sheet'); s.classList.add('hidden'); s.setAttribute('aria-hidden', 'true'); if (pendingRender && !inQuiz()) { pendingRender = false; if ($('#wlist')) renderWordList(); else render(); } }
+const inQuiz = () => parseHash().parts.includes('quiz');
 const sheetOpen = () => !$('#sheet').classList.contains('hidden');
 
 /* =========================================================
    Router / render
    ========================================================= */
 const app = $('#app');
-function parseHash() { const [tab = 'study', sub = '', id = ''] = (location.hash.slice(1) || 'study').split('/'); return { tab, sub, id }; }
+function parseHash() { const parts = (location.hash.slice(1) || 'study').split('/').map(decodeURIComponent); const [tab = 'study', sub = '', id = ''] = parts; return { tab, sub, id, parts }; }
 function render() {
   const r = parseHash();
   document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === r.tab));
   if (r.tab === 'progress') return renderProgress();
+  if (r.sub === 'osaru') return renderOsaru(r.parts.slice(2));
   if (r.sub === 'words') return renderWords();
   if (r.sub === 'grammar') return r.id ? renderLesson(r.id) : renderGrammar();
   if (r.sub === 'speaking') return renderSoon();
   renderEntrance();
 }
-window.addEventListener('hashchange', () => { apStop(); render(); window.scrollTo(0, 0); });
+let lastList = '';
+window.addEventListener('hashchange', () => {
+  apStop();
+  const r = parseHash(), list = r.sub === 'words' ? 'words' : (curCardCourse() ? 'o:' + r.parts[2] : '');
+  if (list && list !== lastList) query = ''; // 単語帳を切り替えたら検索語をリセット
+  if (list) lastList = list;
+  render(); window.scrollTo(0, 0);
+});
 
 /* ---------- 自動再生 ----------
    表示項目の「単語・日本語訳・例文」のチェックで読み上げ内容が変わる
@@ -303,6 +343,11 @@ function renderEntrance() {
       <div class="meter"><i style="width:${pct(gd, GRAMMAR.length)}%"></i></div></button>
     <button class="door soon" data-go="study/speaking"><div class="big">C</div><h3>スピーキング</h3>
       <div class="muted small">近日公開！乞うご期待！</div><div class="meter"><i style="width:0"></i></div></button>
+    <button class="door osaru" data-go="study/osaru"><div class="big">🐵</div><h3>おさるの教材</h3>
+      <div class="muted small">英文法・基本動詞・前置詞・熟語・語源・高校英語 ・ 要約＋復習問題</div>
+      ${(() => { const t = OSARU_COURSES.map(courseStats).reduce((s, x) => ({ a: s.a + x.done, b: s.b + x.total }), { a: 0, b: 0 });
+        return OS ? `<div class="muted small">クリア・覚えた ${t.a} / ${t.b}（${pct(t.a, t.b)}%）</div><div class="meter"><i style="width:${pct(t.a, t.b)}%"></i></div>`
+                  : '<div class="muted small">教材データ未読み込み</div><div class="meter"><i style="width:0"></i></div>'; })()}</button>
   </div>`;
 }
 function renderSoon() {
@@ -322,9 +367,19 @@ function parseNoQuery(q) {
   if (!m[2]) return { min: a, max: a };        // 単独の番号
   return { min: a ?? 1, max: b ?? Infinity };   // 範囲
 }
+// 今見ている単語帳（おさるの単語帳形式コースなら、そのコースID）
+function curCardCourse() {
+  const r = parseHash();
+  if (r.sub !== 'osaru') return null;
+  const m = OSARU_COURSES.find(c => c.id === r.parts[2] && c.type === 'cards');
+  return m && !r.parts[3] ? m : null;
+}
 function filteredWords() {
   const q = query.trim().toLowerCase();
   const nq = q ? parseNoQuery(q) : null;
+  const oc = curCardCourse();
+  if (oc) return osaruItems(oc.id).filter(w => P.st[statusOf(w.id)] &&
+    (!q || (nq ? (w.oi >= Math.min(nq.min, nq.max) && w.oi <= Math.max(nq.min, nq.max)) : (w.w.toLowerCase().includes(q) || (w.ja || '').includes(q)))));
   return allWords().filter(w => P.st[statusOf(w.id)] && P.src[w.added ? 'add' : 'reg'] && P.pos[posKey(w.pos)] &&
     (!P.day || String(w.day) === P.day) &&
     (!q || (nq ? (w.no && w.no >= Math.min(nq.min, nq.max) && w.no <= Math.max(nq.min, nq.max))
@@ -338,6 +393,7 @@ function wordCard(w) {
   const f = P.fields, st = statusOf(w.id);
   return `<article class="card wcard ${isLearned(st) ? 'done' : ''}" data-id="${esc(w.id)}">
    ${w.no ? `<div class="wmeta">No.${String(w.no).padStart(5, '0')}${w.dayLabel ? ` ・ ${esc(w.dayLabel)}` : ''}</div>` : ''}
+   ${w.osaru ? `<div class="wmeta">No.${w.oi}${w.group ? ` ・ ${esc(w.group)}` : ''}</div>` : ''}
    <div class="whead">
      <input type="checkbox" data-act="done" ${isLearned(st) ? 'checked' : ''} title="覚えたにする">
      ${f.word ? `<button class="wword" data-act="wpop" title="タップで意味・例文">${esc(w.w)}</button><span class="wpos">${esc(w.pos)}</span>`
@@ -357,23 +413,26 @@ function dayOptions() {
   for (const w of BASE_WORDS) if (w.day && !m.has(w.day)) m.set(w.day, w.dayLabel || `Day ${w.day}`);
   return [...m.entries()].sort((a, b) => a[0] - b[0]);
 }
-function renderWords() {
+function renderWords(oc) {
   const chk = (k, l) => `<label class="chk"><input type="checkbox" data-act="fld" data-k="${k}" ${P.fields[k] ? 'checked' : ''}>${l}</label>`;
+  const fl = oc ? FIELDS.map(f => f.k === 'ety' ? { ...f, l: 'コア' } : f) : FIELDS;
   app.innerHTML = `
-  <div class="crumb"><button class="icon-btn" data-go="study">←</button><h2>A：単語</h2>
+  ${oc ? `<div class="crumb"><button class="icon-btn" data-go="study/osaru">←</button><h2>${oc.icon} ${esc(oc.title)}</h2></div>
+    ${osaruSetsHTML(oc)}`
+  : `<div class="crumb"><button class="icon-btn" data-go="study">←</button><h2>A：単語</h2>
     <span style="margin-left:auto" class="row">
       <button class="btn sm" data-act="bulk">＋ まとめて追加</button>
-    </span></div>
+    </span></div>`}
   <div class="filterbar collapsed" id="fbar">
-    <div class="frow"><span class="lbl">表示項目</span>${FIELDS.map(f => chk(f.k, f.l)).join('')}</div>
-    <div class="frow"><span class="lbl">品詞</span>${POS_CHIPS.map(p => `<button class="chip ${P.pos[p.k] ? 'on' : ''}" data-act="posf" data-k="${p.k}">${p.l}</button>`).join('')}
-      ${dayOptions().length ? `<select id="dayf" class="daysel"><option value="">Day：すべて</option>${dayOptions().map(([d, l]) => `<option value="${d}" ${P.day === String(d) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>` : ''}</div>
+    <div class="frow"><span class="lbl">表示項目</span>${fl.map(f => chk(f.k, f.l)).join('')}</div>
+    ${oc ? '' : `<div class="frow"><span class="lbl">品詞</span>${POS_CHIPS.map(p => `<button class="chip ${P.pos[p.k] ? 'on' : ''}" data-act="posf" data-k="${p.k}">${p.l}</button>`).join('')}
+      ${dayOptions().length ? `<select id="dayf" class="daysel"><option value="">Day：すべて</option>${dayOptions().map(([d, l]) => `<option value="${d}" ${P.day === String(d) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>` : ''}</div>`}
     <div class="frow opt"><span class="lbl">状態</span>${STATUSES.map(s => `<button class="chip ${P.st[s.k] ? 'on' : ''}" data-act="stf" data-k="${s.k}">${s.l}</button>`).join('')}</div>
-    <div class="frow opt"><span class="lbl">種類</span>
+    ${oc ? '' : `<div class="frow opt"><span class="lbl">種類</span>
       <button class="chip ${P.src.reg ? 'on' : ''}" data-act="srcf" data-k="reg">登録単語</button>
-      <button class="chip ${P.src.add ? 'on' : ''}" data-act="srcf" data-k="add">追加単語</button></div>
+      <button class="chip ${P.src.add ? 'on' : ''}" data-act="srcf" data-k="add">追加単語</button></div>`}
     <div class="frow"><button class="btn sm ${AP ? 'primary' : ''}" id="apbtn" data-act="aptoggle" style="flex:none">${AP ? '■ 停止' : '▶ 自動再生'}</button>
-      <input type="search" id="q" placeholder="単語・意味・No（例 200～300）" value="${esc(query)}">
+      <input type="search" id="q" placeholder="${oc ? '単語・意味・No（例 1～10）' : '単語・意味・No（例 200～300）'}" value="${esc(query)}">
       <button class="btn sm ftoggle" data-act="fbar">絞り込み ▾</button><span class="fcount" id="fcount"></span></div>
   </div>
   <div class="legend"><span><i style="background:var(--head)"></i>見出し語</span>
@@ -392,7 +451,7 @@ function renderWordList() {
 }
 function refreshCard(id) {
   const el = app.querySelector(`.wcard[data-id="${CSS.escape(id)}"]`);
-  const w = allWords().find(x => x.id === id);
+  const w = findWord(id);
   if (el && w) { const kanaOpen = el.querySelector('.kana:not(.hidden)'); el.outerHTML = wordCard(w); if (kanaOpen) app.querySelector(`.wcard[data-id="${CSS.escape(id)}"] .kana`)?.classList.remove('hidden'); }
   // ポップアップ側のボタンも更新
   const sw = document.querySelector(`.sheet-body [data-wid="${CSS.escape(id)}"] .wst`);
@@ -407,7 +466,7 @@ function setStatus(id, st) {
 }
 // 見出し語タップ：日本語訳・例文・読み上げをポップアップで（日本語を隠している時の確認用）
 function openWordDetail(id) {
-  const w = allWords().find(x => x.id === id); if (!w) return;
+  const w = findWord(id); if (!w) return;
   openSheet(`<div data-wid="${esc(w.id)}">
     ${w.no ? `<div class="wmeta">No.${String(w.no).padStart(5, '0')}${w.dayLabel ? ` ・ ${esc(w.dayLabel)}` : ''}</div>` : ''}
     <h3>${esc(w.w)} <span class="wpos">${esc(w.pos)}</span>
@@ -453,6 +512,207 @@ function renderLesson(id) {
       ${next ? `<button class="btn" data-go="study/grammar/${next.id}">次へ →</button>` : ''}
     </div>
   </div>`;
+}
+
+/* =========================================================
+   おさるの教材（要約＋復習問題 ／ 単語帳＋小テスト）
+   ========================================================= */
+const QPASS = 8; // 10問中8問以上でクリア
+function findChapter(chid) {
+  for (const m of OSARU_COURSES) { const cs = osaruChapters(m.id), i = cs.findIndex(c => c.id === chid); if (i >= 0) return { m, c: cs[i], i, cs }; }
+  return null;
+}
+const qrec = key => S.quiz[key] || null;
+const cleared = key => { const r = qrec(key); return !!(r && r.best >= QPASS); };
+// 単語帳形式は10語ずつのセットで小テスト
+function osaruSets(cid) {
+  const items = osaruItems(cid), sets = [];
+  for (let i = 0; i < items.length; i += 10) sets.push({ n: sets.length + 1, key: `${cid}:set${sets.length + 1}`, items: items.slice(i, i + 10) });
+  return sets;
+}
+function setQuiz(set) {
+  return set.items.map(it => it.q ? { ...it.q, src: it.w } : (it.ex ? { t: 'order', ja: it.exJa, en: it.ex, src: it.w } : null)).filter(Boolean);
+}
+function courseStats(m) {
+  if (m.type === 'cards') {
+    const items = osaruItems(m.id), sets = osaruSets(m.id);
+    return { total: items.length, done: items.filter(w => isLearned(statusOf(w.id))).length, unit: '語',
+      sets: sets.length, setsDone: sets.filter(s => cleared(s.key)).length };
+  }
+  const cs = osaruChapters(m.id);
+  return { total: cs.length, done: cs.filter(c => cleared(c.id)).length, unit: '章' };
+}
+function scoreBadge(key) {
+  const r = qrec(key);
+  if (!r) return '<span class="qbadge">未挑戦</span>';
+  return `<span class="qbadge ${r.best >= QPASS ? 'ok' : ''}">${r.best >= QPASS ? '✓ ' : ''}最高 ${r.best}/${r.n}</span>`;
+}
+function renderOsaru(p) {
+  const [cid, chid, mode, sub] = p;
+  if (!cid) return renderOsaruHome();
+  const m = OSARU_COURSES.find(c => c.id === cid);
+  if (!m) { location.hash = 'study/osaru'; return; }
+  if (!osaruCourse(cid)) return renderOsaruEmpty(m);
+  if (m.type === 'cards') {
+    if (chid && mode === 'quiz') { const s = osaruSets(cid).find(x => `set${x.n}` === chid); if (s) return startQuiz(s.key, setQuiz(s), `${m.title} 小テスト ${(s.n - 1) * 10 + 1}～${(s.n - 1) * 10 + s.items.length}`, `study/osaru/${cid}`, sub === 'wrong'); }
+    return renderWords(m);
+  }
+  if (!chid) return renderChapterList(m);
+  const ch = findChapter(chid);
+  if (!ch) { location.hash = 'study/osaru/' + cid; return; }
+  if (mode === 'quiz') return startQuiz(chid, ch.c.quiz || [], ch.c.title, `study/osaru/${cid}/${chid}`, sub === 'wrong');
+  renderChapter(m, ch);
+}
+function renderOsaruHome() {
+  const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
+  app.innerHTML = `<div class="crumb"><button class="icon-btn" data-go="study">←</button><h2>🐵 おさるの教材</h2></div>
+  ${OS ? '' : `<div class="card panel"><p style="margin:0">教材データがまだ読み込まれてないよ。PCで <b>② 進捗管理 → データ → 非公開データ読み込み</b> から <code>osaru-data.json</code> を読み込むと、同期で全端末に入る。</p></div>`}
+  <div class="ocourses">${OSARU_COURSES.map(m => {
+    const has = !!osaruCourse(m.id), st = courseStats(m);
+    return `<button class="card ocourse ${has ? '' : 'soon'}" data-go="study/osaru/${m.id}">
+      <div class="oicon">${m.icon}</div>
+      <div class="obody"><h3>${esc(m.title)}</h3><div class="muted small">${esc(m.desc)}</div>
+      ${has ? `<div class="muted small">${m.type === 'cards' ? `覚えた以上 ${st.done} / ${st.total} 語 ・ 小テスト合格 ${st.setsDone} / ${st.sets}` : `クリア ${st.done} / ${st.total} 章`}</div>
+        <div class="meter"><i style="width:${pct(st.done, st.total)}%"></i></div>` : '<div class="muted small">準備中</div>'}</div></button>`;
+  }).join('')}</div>`;
+}
+function renderOsaruEmpty(m) {
+  app.innerHTML = `<div class="crumb"><button class="icon-btn" data-go="study/osaru">←</button><h2>${m.icon} ${esc(m.title)}</h2></div>
+  <div class="card soon-hero"><div class="big">${m.icon}</div><h2>準備中</h2><p class="muted">このコースのデータはまだ入ってない</p></div>`;
+}
+function osaruSetsHTML(m) {
+  const sets = osaruSets(m.id);
+  if (!sets.length) return '';
+  return `<div class="card panel osets"><h3>小テスト（10語ずつ・${QPASS}問以上で合格）</h3><div class="osetgrid">${sets.map(s => {
+    const r = qrec(s.key);
+    return `<button class="oset ${cleared(s.key) ? 'ok' : ''}" data-go="study/osaru/${m.id}/set${s.n}/quiz">
+      <b>${(s.n - 1) * 10 + 1}～${(s.n - 1) * 10 + s.items.length}</b><span>${r ? `${cleared(s.key) ? '✓ ' : ''}${r.best}/${r.n}` : '未挑戦'}</span></button>`;
+  }).join('')}</div></div>`;
+}
+function renderChapterList(m) {
+  const cs = osaruChapters(m.id), st = courseStats(m);
+  app.innerHTML = `<div class="crumb"><button class="icon-btn" data-go="study/osaru">←</button><h2>${m.icon} ${esc(m.title)}</h2>
+    <span style="margin-left:auto" class="muted small">クリア ${st.done} / ${st.total} 章</span></div>
+  <div class="glist">${cs.map((c, i) => `<button class="gitem ${cleared(c.id) ? 'done' : ''}" data-go="study/osaru/${m.id}/${c.id}">
+    <span class="num">${cleared(c.id) ? '✓' : i + 1}</span>
+    <span style="min-width:0;flex:1"><span class="t">${esc(c.title)}</span> ${scoreBadge(c.id)}<br><span class="s">${esc(c.lead || '')}</span></span></button>`).join('')}</div>`;
+}
+function renderChapter(m, { c, i, cs }) {
+  const prev = cs[i - 1], next = cs[i + 1], r = qrec(c.id);
+  const tbl = c.table && c.table.length > 1 ? `<div style="overflow-x:auto"><table class="otable"><thead><tr>${c.table[0].map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead>
+    <tbody>${c.table.slice(1).map(row => `<tr>${row.map(x => `<td>${esc(x)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '';
+  app.innerHTML = `<div class="crumb"><button class="icon-btn" data-go="study/osaru/${m.id}">←</button><h2>${m.icon} ${esc(m.title)}</h2>
+    <span style="margin-left:auto" class="muted small">${i + 1} / ${cs.length}</span></div>
+  <div class="card lesson">
+    <div class="lv">第${i + 1}章 ・ 要約</div>
+    <h2>${esc(c.title)}</h2>
+    ${c.lead ? `<div class="olead">${esc(c.lead)}</div>` : ''}
+    <ul class="points">${(c.points || []).map(p => `<li>${esc(p)}</li>`).join('')}</ul>
+    ${tbl}
+    ${(c.examples || []).map((e, k) => `<div class="gex">${exBlock(`o:${c.id}:${k}`, { en: e.en, ja: e.ja, kana: e.kana, adv: e.adv })}${e.note ? `<div class="small muted onote">👉 ${esc(e.note)}</div>` : ''}</div>`).join('')}
+    ${c.tip ? `<div class="tip">💡 ${esc(c.tip)}</div>` : ''}
+    <div class="oquizbox">
+      <div><b>復習問題</b>（${(c.quiz || []).length}問・穴埋め／並べ替え）${scoreBadge(c.id)}</div>
+      <div class="row" style="margin-top:8px">
+        <button class="btn primary" data-go="study/osaru/${m.id}/${c.id}/quiz">▶ 問題を解く</button>
+        ${r && r.wrong && r.wrong.length ? `<button class="btn" data-go="study/osaru/${m.id}/${c.id}/quiz/wrong">間違えた ${r.wrong.length} 問だけ</button>` : ''}
+      </div>
+    </div>
+    <div class="row" style="margin-top:16px">
+      ${prev ? `<button class="btn" data-go="study/osaru/${m.id}/${prev.id}">← 前の章</button>` : ''}
+      <span style="margin:0 auto"></span>
+      ${next ? `<button class="btn" data-go="study/osaru/${m.id}/${next.id}">次の章 →</button>` : ''}
+    </div>
+  </div>`;
+}
+
+/* ---------- 問題（穴埋め・並べ替え） ---------- */
+let QZ = null; // {key, title, back, qs:[{...q, idx}], i, ok:[], wrongOnly, picked, ans:[], pool:[], judged}
+function shuffle(a) { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function orderChunks(q) {
+  if (q.chunks && q.chunks.length) return q.chunks;
+  return q.en.replace(/[.?!]+$/, '').split(/\s+/);
+}
+function startQuiz(key, quiz, title, back, wrongOnly) {
+  const rec = qrec(key);
+  let qs = quiz.map((q, idx) => ({ ...q, idx }));
+  if (wrongOnly && rec && rec.wrong && rec.wrong.length) qs = qs.filter(q => rec.wrong.includes(q.idx));
+  else wrongOnly = false;
+  qs = shuffle(qs); // 出題順は毎回シャッフル
+  if (!qs.length) { app.innerHTML = `<div class="crumb"><button class="icon-btn" data-go="${back}">←</button><h2>${esc(title)}</h2></div><div class="empty">問題がまだない</div>`; return; }
+  QZ = { key, title, back, total: quiz.length, qs, i: 0, ok: [], wrongOnly };
+  prepQ(); renderQuiz();
+}
+function prepQ() {
+  const q = QZ.qs[QZ.i];
+  QZ.judged = null; QZ.picked = null; QZ.ans = [];
+  if (q.t === 'order') {
+    const ch = orderChunks(q).map((t, k) => ({ t, k }));
+    let p = shuffle(ch), guard = 0;
+    while (ch.length > 1 && p.every((x, k) => x.k === k) && guard++ < 10) p = shuffle(ch);
+    QZ.pool = p;
+  }
+}
+const fillSentence = (q, word, cls) => esc(q.en).replace('___', `<span class="${cls}">${word ? esc(word) : '&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;'}</span>`);
+const fullFill = q => q.en.replace('___', q.choices[q.a]);
+function renderQuiz() {
+  const q = QZ.qs[QZ.i], n = QZ.qs.length, j = QZ.judged;
+  let body = '';
+  if (q.t === 'fill') {
+    const pick = QZ.picked;
+    body = `<div class="qkind">穴埋め：空欄に入るものを選ぼう</div>
+      <div class="qen">${fillSentence(q, j ? q.choices[q.a] : (pick != null ? q.choices[pick] : ''), 'qblank' + (j ? (j === 'ok' ? ' ok' : ' ng') : ''))}</div>
+      ${q.ja ? `<div class="qja">${esc(q.ja)}</div>` : ''}
+      <div class="qchoices">${q.choices.map((c, k) => `<button class="qchoice ${j ? (k === q.a ? 'ok' : (k === pick ? 'ng' : '')) : ''}" data-act="qpick" data-k="${k}" ${j ? 'disabled' : ''}>${esc(c)}</button>`).join('')}</div>`;
+  } else {
+    body = `<div class="qkind">並べ替え：日本語に合う英文を作ろう</div>
+      <div class="qja big">${esc(q.ja || '')}</div>
+      <div class="qline ${j ? (j === 'ok' ? 'ok' : 'ng') : ''}">${QZ.ans.length ? QZ.ans.map((c, k) => `<button class="qchip" data-act="qback" data-k="${k}" ${j ? 'disabled' : ''}>${esc(c.t)}</button>`).join('') : '<span class="muted small">下の語句をタップして並べる</span>'}</div>
+      <div class="qpool">${QZ.pool.map((c, k) => `<button class="qchip" data-act="qput" data-k="${k}">${esc(c.t)}</button>`).join('')}</div>
+      ${j ? '' : `<div class="row"><button class="btn primary" data-act="qcheck" ${QZ.pool.length ? 'disabled' : ''}>答え合わせ</button><button class="btn" data-act="qreset">やり直す</button></div>`}`;
+  }
+  const answer = q.t === 'fill' ? fullFill(q) : q.en;
+  app.innerHTML = `<div class="crumb"><button class="icon-btn" data-act="qquit">←</button><h2>${esc(QZ.title)}</h2></div>
+  <div class="qprog"><span>${QZ.wrongOnly ? '間違えた問題 ' : ''}${QZ.i + 1} / ${n}</span><span class="bar"><i style="width:${(QZ.i) / n * 100}%"></i></span><span>○ ${QZ.ok.filter(Boolean).length}</span></div>
+  <div class="card qcard">${q.src ? `<div class="muted small">${esc(q.src)}</div>` : ''}${body}
+    ${j ? `<div class="qres ${j}">
+      <div class="qmark">${j === 'ok' ? '⭕ 正解！' : '❌ 不正解'}</div>
+      <div class="qans"><span>${esc(answer)}</span> <button class="icon-btn" data-act="say" data-text="${esc(answer)}">🔊</button></div>
+      ${q.exp ? `<div class="qexp">${esc(q.exp)}</div>` : ''}
+      <div class="row" style="margin-top:10px"><button class="btn primary" data-act="qnext">${QZ.i + 1 < n ? '次へ →' : '結果を見る'}</button></div></div>` : ''}
+  </div>`;
+}
+function judge(ok) {
+  QZ.judged = ok ? 'ok' : 'ng'; QZ.ok[QZ.i] = ok;
+  renderQuiz();
+  const b = app.querySelector('.qres'); if (b) b.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+function finishQuiz() {
+  const rec = qrec(QZ.key) || { best: 0, n: QZ.total, wrong: [], tries: 0 };
+  const wrongNow = QZ.qs.filter((q, k) => !QZ.ok[k]).map(q => q.idx);
+  const score = QZ.ok.filter(Boolean).length;
+  let next;
+  if (QZ.wrongOnly) {
+    const fixed = QZ.qs.filter((q, k) => QZ.ok[k]).map(q => q.idx);
+    next = { ...rec, wrong: (rec.wrong || []).filter(x => !fixed.includes(x)), t: now() };
+  } else {
+    next = { best: Math.max(rec.best || 0, score), last: score, n: QZ.total, wrong: wrongNow, tries: (rec.tries || 0) + 1, t: now() };
+  }
+  S.quiz[QZ.key] = next; bump('q', QZ.qs.length); save();
+  const wrongQs = QZ.qs.filter((q, k) => !QZ.ok[k]);
+  const pass = !QZ.wrongOnly && score >= QPASS;
+  app.innerHTML = `<div class="crumb"><button class="icon-btn" data-go="${QZ.back}">←</button><h2>${esc(QZ.title)}</h2></div>
+  <div class="card qcard qsum">
+    <div class="qscore ${pass || (QZ.wrongOnly && !wrongQs.length) ? 'ok' : ''}">${score}<small> / ${QZ.qs.length}</small></div>
+    <div>${QZ.wrongOnly ? (wrongQs.length ? `まだ ${wrongQs.length} 問まちがえてる。もう一回いこう` : '間違えた問題、全部クリア！') : pass ? `合格！（最高 ${next.best}/${next.n}）` : `あと少し！${QPASS}問以上で合格（最高 ${next.best}/${next.n}）`}</div>
+    ${wrongQs.length ? `<div class="qwrong"><h3>間違えた問題</h3>${wrongQs.map(q => `<div class="qwi"><div>${esc(q.t === 'fill' ? fullFill(q) : q.en)}</div>${q.ja ? `<div class="small muted">${esc(q.ja)}</div>` : ''}${q.exp ? `<div class="small">${esc(q.exp)}</div>` : ''}</div>`).join('')}</div>` : ''}
+    <div class="row" style="margin-top:14px;justify-content:center">
+      ${next.wrong && next.wrong.length ? `<button class="btn primary" data-act="qretry" data-wrong="1">間違えた ${next.wrong.length} 問だけ</button>` : ''}
+      <button class="btn" data-act="qretry">最初からもう一回</button>
+      <button class="btn" data-go="${QZ.back}">戻る</button>
+    </div>
+  </div>`;
+  window.scrollTo(0, 0);
 }
 
 /* ---------- word sheet (tap a word) ---------- */
@@ -514,9 +774,9 @@ function openBulk() {
    ② 進捗管理
    ========================================================= */
 function dayTotals(d) {
-  const e = S.log[d] || {}, t = { w: 0, m: 0, l: 0, a: 0, sec: 0 };
+  const e = S.log[d] || {}, t = { w: 0, m: 0, l: 0, a: 0, q: 0, sec: 0 };
   for (const dev of Object.values(e)) for (const k in t) t[k] += dev[k] || 0;
-  t.act = t.w + t.l + t.a;
+  t.act = t.w + t.l + t.a + t.q;
   return t;
 }
 function streak() {
@@ -581,7 +841,7 @@ function renderProgress() {
     <div class="card tile"><div class="k">単語 覚えた以上</div><div class="v">${cnt.learned}<small> / ${ws.length}</small></div><div class="sub">${pct(cnt.learned, ws.length)}% 完了</div></div>
     <div class="card tile"><div class="k">文法・フレーズ 完了</div><div class="v">${ld(GRAMMAR)}<small> / ${GRAMMAR.length}</small></div><div class="sub">${pct(ld(GRAMMAR), GRAMMAR.length)}% 完了</div></div>
     <div class="card tile"><div class="k">連続学習</div><div class="v">${streak()}<small> 日</small></div><div class="sub">今日の分を含む</div></div>
-    <div class="card tile"><div class="k">今日の学習</div><div class="v">${Math.round(td.sec / 60)}<small> 分</small></div><div class="sub">単語 ${td.w} ・ 文法 ${td.l} ・ 追加 ${td.a}</div></div>
+    <div class="card tile"><div class="k">今日の学習</div><div class="v">${Math.round(td.sec / 60)}<small> 分</small></div><div class="sub">単語 ${td.w} ・ 文法 ${td.l} ・ 問題 ${td.q} ・ 追加 ${td.a}</div></div>
   </div>
   <div class="pies">
     <div class="card panel"><h3>① チェック済みの割合（全${ws.length}語）</h3>
@@ -594,7 +854,8 @@ function renderProgress() {
     </div>
   </div>
   <div class="card panel"><h3>コンテンツ終了までの進捗</h3>
-    ${[['登録単語', regDone, reg], ['追加単語', cusDone, cus.length], ['文法', ld(gram), gram.length], ['フレーズ', ld(phr), phr.length]].map(([n, a, b]) =>
+    ${[['登録単語', regDone, reg], ['追加単語', cusDone, cus.length], ['文法', ld(gram), gram.length], ['フレーズ', ld(phr), phr.length],
+      ...OSARU_COURSES.filter(m => osaruCourse(m.id)).map(m => { const s = courseStats(m); return ['🐵' + m.title, s.done, s.total]; })].map(([n, a, b]) =>
       `<div class="prow"><span class="name">${n}</span><span class="bar"><i style="width:${pct(a, b)}%"></i></span><span class="val">${a} / ${b}（${pct(a, b)}%）</span></div>`).join('')}
     <p class="small muted" style="margin:10px 0 0">📅 ${forecast}</p>
   </div>
@@ -602,15 +863,15 @@ function renderProgress() {
   <div class="card panel"><h3>今日のメモ（${today()}）</h3>
     <textarea class="memo-area" id="memo" placeholder="今日やったこと・気づき・覚えにくい単語など">${esc((S.memo[today()] || {}).text || '')}</textarea></div>
   <div class="card panel"><h3>学習記録（直近30日）</h3>
-    ${logDays.length ? `<div style="overflow-x:auto"><table class="log"><thead><tr><th>日付</th><th>時間</th><th>単語</th><th>習得</th><th>文法</th><th>追加</th><th style="text-align:left">メモ</th></tr></thead><tbody>
-    ${logDays.map(d => { const t = dayTotals(d); return `<tr><td>${d.slice(5).replace('-', '/')}</td><td>${Math.round(t.sec / 60)}分</td><td>${t.w}</td><td>${t.m}</td><td>${t.l}</td><td>${t.a}</td><td class="memo">${esc((S.memo[d] || {}).text || '')}</td></tr>`; }).join('')}
+    ${logDays.length ? `<div style="overflow-x:auto"><table class="log"><thead><tr><th>日付</th><th>時間</th><th>単語</th><th>習得</th><th>文法</th><th>問題</th><th>追加</th><th style="text-align:left">メモ</th></tr></thead><tbody>
+    ${logDays.map(d => { const t = dayTotals(d); return `<tr><td>${d.slice(5).replace('-', '/')}</td><td>${Math.round(t.sec / 60)}分</td><td>${t.w}</td><td>${t.m}</td><td>${t.l}</td><td>${t.q}</td><td>${t.a}</td><td class="memo">${esc((S.memo[d] || {}).text || '')}</td></tr>`; }).join('')}
     </tbody></table></div>` : '<div class="empty">まだ記録なし。学習するとここに自動で溜まっていく</div>'}
   </div>
   <div class="card panel"><h3>データ</h3>
     <div class="row"><button class="btn" data-act="syncset">同期設定</button><button class="btn" data-act="export">バックアップ書き出し</button>
     <label class="btn">バックアップ読み込み<input type="file" id="importf" accept=".json" hidden></label>
-    <label class="btn">単語データ読み込み（非公開）<input type="file" id="wordsf" accept=".json" hidden></label></div>
-    <p class="small muted">非公開の単語データ：${MY && MY.words ? `${MY.words.length}語（${esc(MY.updated || '')}）${SY.wordsDirty ? ' ・ 未アップ' : ''}` : 'なし'} ／ 端末ID：${esc(P.deviceId)} ／ アプリ版：${APP_VERSION}</p>
+    <label class="btn">非公開データ読み込み<input type="file" id="wordsf" accept=".json" hidden></label></div>
+    <p class="small muted">非公開の単語データ：${MY && MY.words ? `${MY.words.length}語（${esc(MY.updated || '')}）${SY.wordsDirty ? ' ・ 未アップ' : ''}` : 'なし'} ／ おさるの教材：${OS ? `${OSARU_COURSES.filter(m => osaruCourse(m.id)).length}コース（${esc(OS.updated || '')}）${SY.osaruDirty ? ' ・ 未アップ' : ''}` : 'なし'} ／ 端末ID：${esc(P.deviceId)} ／ アプリ版：${APP_VERSION}</p>
   </div>`;
   drawChart($('#chart'), days);
   let mt; $('#memo').addEventListener('input', e => { clearTimeout(mt); mt = setTimeout(() => { S.memo[today()] = { text: e.target.value, t: now() }; save(); }, 600); });
@@ -655,11 +916,11 @@ function canon(o) {
   if (o && typeof o === 'object') return '{' + Object.keys(o).sort().map(k => JSON.stringify(k) + ':' + canon(o[k])).join(',') + '}';
   return JSON.stringify(o);
 }
-const pick = o => ({ words: o.words || {}, custom: o.custom || {}, lessons: o.lessons || {}, log: o.log || {}, memo: o.memo || {} });
+const pick = o => ({ words: o.words || {}, custom: o.custom || {}, lessons: o.lessons || {}, log: o.log || {}, memo: o.memo || {}, quiz: o.quiz || {} });
 function mergeState(a, b) {
   a = pick(a); b = pick(b);
-  const out = { words: {}, custom: {}, lessons: {}, log: {}, memo: {} };
-  for (const k of ['words', 'custom', 'lessons', 'memo']) {
+  const out = { words: {}, custom: {}, lessons: {}, log: {}, memo: {}, quiz: {} };
+  for (const k of ['words', 'custom', 'lessons', 'memo', 'quiz']) {
     for (const id of new Set([...Object.keys(a[k]), ...Object.keys(b[k])])) {
       const x = a[k][id], y = b[k][id];
       out[k][id] = !x ? y : !y ? x : ((y.t || 0) > (x.t || 0) ? y : x);
@@ -697,7 +958,7 @@ async function sync(manual) {
   if (syncing) { syncAgain = true; return; }
   syncing = true; setSync('busy');
   try {
-    let remote = null, remoteWords = null;
+    let remote = null, remoteWords = null, remoteOsaru = null;
     if (!SY.gistId) {
       const list = await gh('/gists?per_page=100');
       const g = list.find(g => g.files && g.files[GIST_FILE]);
@@ -717,16 +978,24 @@ async function sync(manual) {
         if (wf.truncated) txt = await (await fetch(wf.raw_url, { cache: 'no-store' })).text();
         try { remoteWords = JSON.parse(txt); } catch { remoteWords = null; }
       }
+      const of = g.files[OSARU_FILE];
+      if (of) {
+        let txt = of.content;
+        if (of.truncated) txt = await (await fetch(of.raw_url, { cache: 'no-store' })).text();
+        try { remoteOsaru = JSON.parse(txt); } catch { remoteOsaru = null; }
+      }
     }
-    // 単語データ：この端末で読み込んだ直後ならアップ、そうでなければGist側を採用
+    // 単語データ・教材データ：この端末で読み込んだ直後ならアップ、そうでなければGist側を採用
     let wordsChanged = false;
-    const pushWords = SY.wordsDirty && MY;
+    const pushWords = SY.wordsDirty && MY, pushOsaru = SY.osaruDirty && OS;
     if (!pushWords && remoteWords && canon(remoteWords) !== canon(MY)) { setMyWords(remoteWords, true); wordsChanged = true; }
+    if (!pushOsaru && remoteOsaru && (remoteOsaru.updated !== (OS && OS.updated) || canon(remoteOsaru) !== canon(OS))) { setOsaru(remoteOsaru, true); wordsChanged = true; }
     const merged = mergeState(S, remote || {});
     const mc = canon(merged);
-    if (!remote || mc !== canon(pick(remote)) || pushWords) {
+    if (!remote || mc !== canon(pick(remote)) || pushWords || pushOsaru) {
       const files = { [GIST_FILE]: { content: JSON.stringify(merged) } };
       if (pushWords) files[WORDS_FILE] = { content: JSON.stringify(MY) };
+      if (pushOsaru) files[OSARU_FILE] = { content: JSON.stringify(OS) };
       if (SY.gistId) await gh('/gists/' + SY.gistId, { method: 'PATCH', body: JSON.stringify({ files }) });
       else { const g = await gh('/gists', { method: 'POST', body: JSON.stringify({ description: '英語学習アプリ 進捗データ（自動同期用）', public: false, files }) }); SY.gistId = g.id; }
     }
@@ -738,12 +1007,14 @@ async function sync(manual) {
     Object.assign(S, latest);
     localStorage.setItem(KEY, JSON.stringify(S));
     if (pushWords) SY.wordsDirty = 0;
+    if (pushOsaru) SY.osaruDirty = 0;
     SY.last = now(); SY.err = ''; saveSY(); setSync('ok');
     if (manual) toast('同期完了');
     if (changedLocal) {
       const typing = document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName);
       if (sheetOpen() || typing || AP) pendingRender = true;
-      else if (parseHash().sub === 'words' && $('#wlist')) renderWordList(); // スクロール位置を保ったまま反映
+      else if (inQuiz()) { /* 問題を解いている途中は描き直さない */ }
+      else if ($('#wlist')) renderWordList(); // スクロール位置を保ったまま反映
       else render();
     }
   } catch (e) {
@@ -777,11 +1048,17 @@ function importWords(e) {
   const f = e.target.files[0]; if (!f) return;
   f.text().then(txt => {
     const d = JSON.parse(txt);
+    if (d && d.courses && typeof d.courses === 'object') { // おさるの教材
+      setOsaru(d);
+      render(); toast(`おさるの教材（${Object.keys(d.courses).length}コース）を読み込んだ`);
+      return sync(true);
+    }
     if (!d || !Array.isArray(d.words) || !d.words.every(w => w.id && w.w && w.ja)) throw new Error('bad');
     setMyWords(d);
     render(); toast(`単語データ ${d.words.length}語を読み込んだ`);
     sync(true);
-  }).catch(() => toast('読み込み失敗：単語データのJSONじゃないかも'));
+  }).catch(() => toast('読み込み失敗：単語データ／教材データのJSONじゃないかも'));
+  e.target.value = '';
 }
 function importFile(e) {
   const f = e.target.files[0]; if (!f) return;
@@ -833,7 +1110,7 @@ document.addEventListener('click', e => {
     case 'editc': openEditCustom(a.dataset.cid || id); break;
     case 'savec': { const c = S.custom[a.dataset.cid]; Object.assign(c, { w: $('#ew').value.trim() || c.w, ja: $('#eja').value, note: $('#enote').value, ex: $('#eex').value, t: now() }); save(); closeSheet(); render(); break; }
     case 'delc': if (confirm('この単語を削除する？')) { S.custom[a.dataset.cid] = { ...S.custom[a.dataset.cid], del: 1, t: now() }; save(); closeSheet(); render(); } break;
-    case 'jump': closeSheet(); query = a.dataset.w; P.st = Object.fromEntries(STATUSES.map(s => [s.k, 1])); P.src = { reg: 1, add: 1 }; P.pos = { '動': 1, '名': 1, '形': 1, '副': 1, other: 1 }; P.day = '';
+    case 'jump': closeSheet(); query = a.dataset.w; lastList = 'words'; P.st = Object.fromEntries(STATUSES.map(s => [s.k, 1])); P.src = { reg: 1, add: 1 }; P.pos = { '動': 1, '名': 1, '形': 1, '副': 1, other: 1 }; P.day = '';
       if (parseHash().sub === 'words') renderWords(); else location.hash = 'study/words'; break;
     case 'chunk': P.chunk = !P.chunk; savePrefs(); render(); break;
     case 'ldone': { const lid = a.dataset.id, was = S.lessons[lid] && S.lessons[lid].done; S.lessons[lid] = { done: !was, t: now() }; if (!was) bump('l'); save(); render(); if (!was) toast('レッスン完了！'); break; }
@@ -842,6 +1119,19 @@ document.addEventListener('click', e => {
     case 'syncnow': closeSheet(); sync(true); break;
     case 'syncoff': if (confirm('この端末の同期設定を消す？（学習データは端末に残る）')) { SY = {}; saveSY(); setSync('none'); closeSheet(); } break;
     case 'export': exportData(); break;
+    // 問題
+    case 'qpick': if (QZ && !QZ.judged) { const q = QZ.qs[QZ.i]; QZ.picked = +a.dataset.k; judge(QZ.picked === q.a); } break;
+    case 'qput': if (QZ && !QZ.judged) { QZ.ans.push(QZ.pool.splice(+a.dataset.k, 1)[0]); renderQuiz(); } break;
+    case 'qback': if (QZ && !QZ.judged) { QZ.pool.push(QZ.ans.splice(+a.dataset.k, 1)[0]); renderQuiz(); } break;
+    case 'qreset': if (QZ && !QZ.judged) { QZ.pool = QZ.pool.concat(QZ.ans); QZ.ans = []; renderQuiz(); } break;
+    case 'qcheck': if (QZ && !QZ.judged && !QZ.pool.length) {
+      const q = QZ.qs[QZ.i], norm = s => s.toLowerCase().replace(/[’]/g, "'").replace(/[.,?!]/g, '').replace(/\s+/g, ' ').trim();
+      judge(norm(QZ.ans.map(c => c.t).join(' ')) === norm(orderChunks(q).join(' ')));
+    } break;
+    case 'qnext': if (QZ) { if (QZ.i + 1 < QZ.qs.length) { QZ.i++; prepQ(); renderQuiz(); window.scrollTo(0, 0); } else finishQuiz(); } break;
+    case 'qquit': if (!QZ || !QZ.ok.length || confirm('途中でやめる？（結果は保存されない）')) location.hash = QZ ? QZ.back : 'study/osaru'; break;
+    case 'qretry': { const h = parseHash(); const base = h.parts.slice(0, h.parts.indexOf('quiz') + 1).join('/'); const target = base + (a.dataset.wrong ? '/wrong' : '');
+      if (location.hash.slice(1) === target) render(); else location.hash = target; break; }
   }
 });
 document.addEventListener('change', e => {
@@ -852,7 +1142,8 @@ document.addEventListener('change', e => {
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && sheetOpen()) closeSheet(); });
 function rerenderSentences() { // 追加単語の下線を反映
   const r = parseHash();
-  if (r.sub === 'words') renderWordList(); else if (r.sub === 'grammar' && r.id) renderLesson(r.id);
+  if ($('#wlist')) renderWordList(); else if (r.sub === 'grammar' && r.id) renderLesson(r.id);
+  else if (r.sub === 'osaru' && !inQuiz()) render();
 }
 
 /* ---------- 学習時間の計測（操作があった時だけカウント） ---------- */

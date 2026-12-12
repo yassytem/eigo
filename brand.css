@@ -1,0 +1,81 @@
+/* =========================================================
+   やすしの英語！ ブランド（ロゴ・TOPのヒーロー・トップ画面の見た目）
+   style.css の後に読む。色：藍（のれん）＋朱（マグロ）＋白木（カウンター）
+   ========================================================= */
+:root{ --yx-ai:#1e1b4b; --yx-ai2:#312e81; --yx-shu:#e2483d; --yx-kin:#ffd166; --yx-wood:#e9c999;
+  --yx-serif:"Hiragino Mincho ProN","Yu Mincho","YuMincho","Noto Serif JP",serif; }
+
+/* ---- 上のバー ---- */
+.brand .yx-mark{width:30px;height:30px;border-radius:8px;display:block;flex:none}
+.brand .yx-name{font-family:var(--yx-serif);font-weight:800;letter-spacing:.04em;font-size:16px}
+.brand .yx-name b{color:var(--yx-shu)}
+.topbar{backdrop-filter:saturate(1.4) blur(8px);-webkit-backdrop-filter:saturate(1.4) blur(8px);
+  background:color-mix(in srgb,var(--surface) 88%,transparent)}
+
+/* ---- ヒーロー（TOP画面だけ表示） ---- */
+.yx-wrap{max-width:980px;margin:0 auto;padding:16px max(14px,env(safe-area-inset-left)) 0;display:none}
+body.yx-top .yx-wrap{display:block}
+body.yx-top main{padding-top:14px}
+.yx-hero{position:relative;overflow:hidden;border-radius:24px;min-height:290px;color:#fff;isolation:isolate;
+  background:
+    radial-gradient(circle at 0 100%,transparent 18px,rgba(255,255,255,.045) 19px 22px,transparent 23px) 0 0/44px 22px,
+    radial-gradient(circle at 22px 100%,transparent 18px,rgba(255,255,255,.045) 19px 22px,transparent 23px) 0 11px/44px 22px,
+    linear-gradient(125deg,var(--yx-ai) 0%,var(--yx-ai2) 55%,#4338ca 100%);
+  box-shadow:0 10px 30px rgba(30,27,75,.28)}
+/* のれんの切れ込み */
+.yx-hero::before{content:"";position:absolute;inset:0 0 auto 0;height:10px;z-index:2;
+  background:repeating-linear-gradient(90deg,transparent 0 calc(25% - 3px),rgba(0,0,0,.25) calc(25% - 3px) 25%)}
+/* 白木のカウンター線 */
+.yx-hero::after{content:"";position:absolute;left:0;right:0;bottom:0;height:8px;z-index:2;
+  background:linear-gradient(90deg,var(--yx-shu),#f08a4b 50%,var(--yx-kin))}
+.yx-art{position:absolute;right:8px;bottom:0;height:100%;max-width:62%;object-fit:contain;object-position:right bottom;z-index:0;
+  filter:drop-shadow(0 8px 18px rgba(0,0,0,.25))}
+.yx-hero.has-photo .yx-art{right:0;max-width:66%;object-fit:cover;object-position:center top;filter:none;
+  -webkit-mask-image:linear-gradient(90deg,transparent 0,#000 28%);mask-image:linear-gradient(90deg,transparent 0,#000 28%)}
+.yx-copy{position:relative;z-index:1;padding:34px 30px 30px;max-width:56%;display:flex;flex-direction:column;gap:10px}
+.yx-logo{display:flex;align-items:center;gap:14px}
+.yx-logo img{width:74px;height:74px;border-radius:18px;box-shadow:0 6px 16px rgba(0,0,0,.3);flex:none;
+  animation:yx-pop .7s cubic-bezier(.2,1.4,.4,1) both}
+.yx-title{font-family:var(--yx-serif);line-height:1;margin:0;font-weight:900;letter-spacing:.03em}
+.yx-title small{display:block;font-size:17px;letter-spacing:.32em;font-weight:800;opacity:.9;margin-bottom:6px}
+.yx-title span{font-size:46px}
+.yx-title b{color:var(--yx-kin);font-size:46px}
+.yx-rule{height:3px;width:120px;border-radius:2px;background:linear-gradient(90deg,var(--yx-shu),var(--yx-kin))}
+.yx-tag{margin:0;font-size:14.5px;opacity:.92;font-weight:600}
+.yx-greet{display:inline-flex;align-self:flex-start;align-items:center;gap:6px;margin-top:4px;padding:5px 12px;border-radius:999px;
+  background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.22);font-size:12.5px;font-weight:700}
+@keyframes yx-pop{from{transform:scale(.6) rotate(-12deg);opacity:0}to{transform:none;opacity:1}}
+
+@media (max-width:640px){
+  .yx-hero{min-height:330px;border-radius:20px}
+  .yx-copy{max-width:100%;padding:24px 20px 20px}
+  .yx-logo img{width:56px;height:56px;border-radius:14px}
+  .yx-title small{font-size:14px}
+  .yx-title span,.yx-title b{font-size:36px}
+  .yx-tag{font-size:13px;line-height:1.6}
+  .yx-art{height:64%;max-width:80%;right:0}
+  .yx-hero.has-photo .yx-art{height:100%;max-width:70%;right:0}
+  .yx-greet{font-size:12px;white-space:nowrap}
+}
+
+/* ---- トップの入口カード ---- */
+body.yx-top .entrance{gap:14px}
+body.yx-top .door{position:relative;overflow:hidden;border-radius:20px;padding:22px 20px 20px 22px;
+  transition:transform .15s,box-shadow .15s,border-color .15s}
+body.yx-top .door::before{content:"";position:absolute;left:0;top:0;bottom:0;width:5px;background:var(--door,var(--primary))}
+body.yx-top .door:hover{transform:translateY(-3px);box-shadow:0 12px 26px rgba(30,27,75,.14);border-color:var(--door,var(--primary))}
+body.yx-top .door .big{display:grid;place-items:center;width:48px;height:48px;border-radius:14px;font-size:24px;
+  background:var(--door,var(--primary));color:#fff;font-family:var(--yx-serif)}
+body.yx-top .door h3{font-family:var(--yx-serif);font-weight:800;letter-spacing:.03em;font-size:20px}
+body.yx-top .door .meter{height:7px;border-radius:4px}
+body.yx-top .door .meter i{background:linear-gradient(90deg,var(--door,var(--primary)),color-mix(in srgb,var(--door,var(--primary)) 55%,var(--yx-kin)))}
+body.yx-top .door:nth-child(1){--door:#4338ca}
+body.yx-top .door:nth-child(2){--door:var(--yx-shu)}
+body.yx-top .door:nth-child(3){--door:#8a8fa3}
+body.yx-top .door:nth-child(4){--door:#b07a3c}
+body.yx-top .door:nth-child(5){--door:#0f766e}
+body.yx-top .door.osaru .big{background:#f6e7cf}
+@media (prefers-color-scheme:dark){
+  .yx-hero{box-shadow:none}
+  body.yx-top .door:nth-child(1){--door:#8b87f5}
+}

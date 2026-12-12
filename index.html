@@ -3,18 +3,19 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#4338ca">
+<meta name="theme-color" content="#1e1b4b">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="英語学習">
-<title>英語学習ダッシュボード</title>
+<meta name="apple-mobile-web-app-title" content="やすしの英語！">
+<title>やすしの英語！</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon.svg">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="brand.css">
 </head>
 <body>
 <header class="topbar">
-  <div class="brand"><span class="logo">E</span><span>英語学習</span></div>
+  <div class="brand"><img class="yx-mark" src="icon.svg" alt=""><span class="yx-name">やすしの英語<b>！</b></span></div>
   <nav class="tabs" role="tablist">
     <button class="tab active" data-tab="study" role="tab">① 学習内容</button>
     <button class="tab" data-tab="progress" role="tab">② 進捗管理</button>
@@ -23,6 +24,20 @@
     <span class="dot"></span><span id="syncLabel">未設定</span>
   </button>
 </header>
+
+<!-- TOP画面のヒーロー（brand.js が TOP の時だけ表示） -->
+<div class="yx-wrap">
+  <section id="yxHero" class="yx-hero">
+    <img id="yxArt" class="yx-art" src="img/yasushi.svg" alt="ハチマキ姿の寿司職人やすしが寿司を握りながら Hey Omachi! と言っているイラスト">
+    <div class="yx-copy">
+      <div class="yx-logo"><img src="icon.svg" alt="">
+        <h1 class="yx-title"><small>やすしの</small><span>英語</span><b>！</b></h1></div>
+      <div class="yx-rule"></div>
+      <p class="yx-tag">毎日ひと握り。<br>単語もフレーズも、握りたてでどうぞ。</p>
+      <span id="yxGreet" class="yx-greet"></span>
+    </div>
+  </section>
+</div>
 
 <main id="app"></main>
 
@@ -38,5 +53,6 @@
 <script src="data/words_adj.js"></script>
 <script src="data/grammar.js"></script>
 <script src="app.js"></script>
+<script src="brand.js"></script>
 </body>
 </html>
