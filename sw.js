@@ -1,8 +1,7 @@
 // オフライン用キャッシュ。ファイルを更新したら VERSION を上げる
-const VERSION = 'eigo001-v14';
-// img/yasushi.png（Copilot/ChatGPTの絵）は無くても動くようにリストに入れない（置けば初回表示時に自動でキャッシュされる）
+const VERSION = 'eigo001-v15';
 const ASSETS = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-512.png',
-  'brand.css', 'brand.js', 'fonts/pop.woff2', 'img/yasushi.svg',
+  'brand.css', 'brand.js', 'fonts/pop.woff2', 'img/yasushi.jpg',
   'data/words_verbs.js', 'data/words_nouns.js', 'data/words_adj.js', 'data/grammar.js'];
 
 self.addEventListener('install', e => {

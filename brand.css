@@ -12,41 +12,28 @@
 .brand .yx-name{font-family:var(--yx-pop);font-size:16px;letter-spacing:.02em}
 .brand .yx-name b{color:var(--yx-shu);font-weight:400}
 
-/* ---- TOP画面：ページ全体を藍の青海波に（イラストの背景もこれに溶け込む） ---- */
+/* ---- TOP画面：ページ全体を、やすしの絵と同じ「ティール＋黄色い集中線＋ピンクの水玉」に ---- */
 .yx-wrap{display:none}
+.yx-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 body.yx-top{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;
   background:
-    radial-gradient(circle at 0 100%,transparent 18px,rgba(255,255,255,.05) 19px 22px,transparent 23px) 0 0/44px 22px,
-    radial-gradient(circle at 22px 100%,transparent 18px,rgba(255,255,255,.05) 19px 22px,transparent 23px) 0 11px/44px 22px,
-    linear-gradient(170deg,var(--yx-ai) 0%,var(--yx-ai2) 55%,#3b35a8 100%);
+    radial-gradient(circle,rgba(236,64,150,.85) 0 6px,transparent 7px) 0 0/62px 62px,
+    radial-gradient(circle at 50% 30%,rgba(255,236,80,.95) 0,rgba(255,236,80,0) 42%),
+    repeating-conic-gradient(from 3deg at 50% 30%,rgba(255,232,35,.9) 0deg 4deg,rgba(255,232,35,0) 5deg 13deg),
+    linear-gradient(180deg,#05a08f,#048a7c);
   background-attachment:fixed}
-body.yx-top .yx-wrap{display:block;width:100%;max-width:980px;margin:0 auto;padding:10px 14px 0}
-body.yx-top main{width:100%;flex:1;display:flex;flex-direction:column;padding-top:6px;padding-bottom:calc(16px + env(safe-area-inset-bottom))}
+body.yx-top .yx-wrap{display:flex;width:100%;max-width:980px;margin:0 auto}
+body.yx-top main{width:100%;display:flex;flex-direction:column;padding-top:4px;padding-bottom:calc(14px + env(safe-area-inset-bottom))}
 
-/* ---- ヒーロー：巨大ロゴ（左上）×やすし（右）を重ねる ---- */
-.yx-hero{position:relative;height:clamp(290px,44vh,400px);color:#fff}
-.yx-art{position:absolute;right:-14px;bottom:0;height:100%;max-width:82%;object-fit:contain;object-position:right bottom;z-index:0;
-  filter:drop-shadow(0 10px 18px rgba(0,0,0,.35))}
-/* Copilot/ChatGPT の絵（四角い画像）は、ふちをぼかしてページの藍に溶かす */
-.yx-hero.has-photo .yx-art{object-fit:cover;object-position:center top;width:74%;max-width:none;right:-14px;filter:none;
-  -webkit-mask-image:radial-gradient(ellipse 72% 70% at 60% 45%,#000 55%,transparent 100%);
-          mask-image:radial-gradient(ellipse 72% 70% at 60% 45%,#000 55%,transparent 100%)}
-.yx-copy{position:relative;z-index:1;display:flex;flex-direction:column;gap:8px;padding-top:6px;pointer-events:none}
-
-.yx-logo{margin:0;display:grid;grid-template-columns:auto auto;justify-content:start;align-items:end;column-gap:8px;
-  font-family:var(--yx-pop);font-weight:400;line-height:1;
-  --o:var(--yx-ink);
-  text-shadow:3px 0 0 var(--o),-3px 0 0 var(--o),0 3px 0 var(--o),0 -3px 0 var(--o),
-    2px 2px 0 var(--o),-2px 2px 0 var(--o),2px -2px 0 var(--o),-2px -2px 0 var(--o),0 7px 0 var(--o),0 10px 14px rgba(0,0,0,.35)}
-.yx-logo-mark{grid-row:1;width:62px;height:62px;border-radius:16px;box-shadow:0 5px 0 var(--yx-ink),0 10px 18px rgba(0,0,0,.35);
-  animation:yx-pop .7s cubic-bezier(.2,1.4,.4,1) both}
-.yx-l1{grid-row:1;font-size:38px;color:var(--yx-kin);letter-spacing:.02em;padding-bottom:2px;transform:rotate(-4deg);transform-origin:left bottom}
-.yx-l2{grid-row:2;grid-column:1 / span 2;font-size:76px;letter-spacing:.02em;margin-top:6px}
-.yx-l2 b{font-weight:400;color:var(--yx-shu);display:inline-block;transform:rotate(10deg);margin-left:2px}
-.yx-tag{margin:2px 0 0;font-size:13px;font-weight:800;line-height:1.55;text-shadow:0 2px 6px rgba(0,0,0,.6)}
-.yx-greet{display:inline-flex;align-self:flex-start;padding:5px 12px;border-radius:999px;background:rgba(0,0,0,.28);
-  border:1px solid rgba(255,255,255,.25);font-size:12px;font-weight:700;backdrop-filter:blur(4px)}
-@keyframes yx-pop{from{transform:scale(.5) rotate(-15deg);opacity:0}to{transform:none;opacity:1}}
+/* ---- ヒーロー：やすしの絵（ロゴ・吹き出し込み）をそのまま。ふちは背景に溶かす ---- */
+.yx-hero{position:relative;flex:1;height:clamp(380px,58vh,600px)}
+.yx-art{position:absolute;top:0;left:0;right:0;margin:0 auto;width:auto;height:100%;max-width:100%;
+  -webkit-mask-image:linear-gradient(90deg,transparent 0,#000 12%,#000 88%,transparent 100%),linear-gradient(180deg,#000 82%,transparent 100%);
+  -webkit-mask-composite:source-in;
+  mask-image:linear-gradient(90deg,transparent 0,#000 12%,#000 88%,transparent 100%),linear-gradient(180deg,#000 82%,transparent 100%);
+  mask-composite:intersect;
+  animation:yx-in .6s cubic-bezier(.2,1.3,.4,1) both}
+@keyframes yx-in{from{transform:scale(1.08);opacity:0}to{transform:none;opacity:1}}
 
 /* ---- 入口ボタン：立体＆ポップ ---- */
 body.yx-top .entrance{flex:1;display:grid;grid-template-columns:repeat(2,1fr);grid-auto-rows:1fr;gap:16px;margin-top:4px}
@@ -79,20 +66,17 @@ body.yx-top .door:nth-child(5){--c1:#3fd0b6;--c2:#0f9f86;--c3:#0a5c4e}
 body.yx-top .door.soon{opacity:1}
 body.yx-top .door.osaru .big{font-size:34px}
 
-/* ---- スマホ：ヒーローの下を4つのボタンで画面いっぱいに ---- */
+/* ---- スマホ：上はやすしの絵（残りの高さぜんぶ）、下に4つのボタン。スクロールなしで画面いっぱい ---- */
 @media (max-width:640px){
-  body.yx-top .yx-wrap{padding:8px 12px 0}
+  body.yx-top .yx-wrap{flex:1;min-height:240px}
   body.yx-top main{padding-left:12px;padding-right:12px}
-  .yx-hero{height:clamp(225px,33vh,320px)}
-  .yx-art{right:-4px;max-width:86%}
-  .yx-hero.has-photo .yx-art{width:80%;right:-12px}
-  .yx-logo-mark{width:50px;height:50px;border-radius:13px}
-  .yx-l1{font-size:31px}
-  .yx-l2{font-size:62px}
-  .yx-tag{font-size:12px}
-  .yx-greet{display:none}
+  .yx-hero{height:auto;container-type:size}
+  /* 画面が低いときは絵を少し細くして、握り（や）と吹き出しまで見えるように。左右は背景に溶かす */
+  .yx-art{height:100%;width:min(100cqw,max(80cqw,69.7cqh));max-width:none;object-fit:cover;object-position:50% 0;
+    -webkit-mask-image:linear-gradient(90deg,transparent 0,#000 7%,#000 93%,transparent 100%),linear-gradient(180deg,#000 84%,transparent 100%);
+    mask-image:linear-gradient(90deg,transparent 0,#000 7%,#000 93%,transparent 100%),linear-gradient(180deg,#000 84%,transparent 100%)}
   body.yx-top .entrance{grid-template-columns:1fr;gap:10px}
-  body.yx-top .door{min-height:74px;grid-template-columns:54px 1fr;column-gap:14px;padding:10px 16px 12px;border-radius:22px;margin-bottom:6px;
+  body.yx-top .door{min-height:66px;grid-template-columns:54px 1fr;column-gap:14px;padding:8px 16px 10px;border-radius:22px;margin-bottom:6px;
     box-shadow:0 6px 0 var(--c3),0 10px 16px rgba(0,0,0,.35),inset 0 2px 0 rgba(255,255,255,.4)}
   body.yx-top .door .big{width:54px;height:54px;font-size:27px;box-shadow:0 4px 0 var(--c3),inset 0 -4px 0 rgba(0,0,0,.08)}
   body.yx-top .door.osaru .big{font-size:28px}
@@ -102,6 +86,5 @@ body.yx-top .door.osaru .big{font-size:34px}
   body.yx-top .door.soon .big + h3 + .small{display:block}
 }
 @media (max-width:360px){
-  .yx-l1{font-size:27px} .yx-l2{font-size:54px}
   body.yx-top .door h3{font-size:22px}
 }
