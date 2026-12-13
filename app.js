@@ -2,7 +2,7 @@
 /* =========================================================
    英語学習ダッシュボード  (offline-first PWA + GitHub Gist sync)
    ========================================================= */
-const APP_VERSION = 'v10（おさるの教材 全6コース）';
+const APP_VERSION = 'v11（例文解説・例文からの文法）';
 const KEY = 'eigo001', PKEY = 'eigo001_prefs', SKEY = 'eigo001_sync';
 const GIST_FILE = 'eigo001-progress.json';
 // 内部キーは以前のまま（自信ゼロ→自信ゼロ、忘れそう→おそらく、習得→覚えた に自動で引き継がれる）
@@ -30,7 +30,7 @@ function load(k, def) { try { return JSON.parse(localStorage.getItem(k)) || def;
 /* ---------- state ---------- */
 // S = 同期されるデータ / P = 端末ごとの表示設定 / SY = 同期設定
 let S = load(KEY, {});
-for (const k of ['words', 'custom', 'lessons', 'log', 'memo', 'quiz']) S[k] = S[k] || {};
+for (const k of ['words', 'custom', 'lessons', 'log', 'memo', 'quiz', 'exq']) S[k] = S[k] || {};
 const P = load(PKEY, {});
 P.deviceId = P.deviceId || ('d' + Math.random().toString(36).slice(2, 9));
 P.fields = P.fields || { word: 1, ipa: 1, audio: 1, ja: 1, ety: 1, ex: 1 };
@@ -39,6 +39,8 @@ for (const s of STATUSES) if (P.st[s.k] === undefined) P.st[s.k] = 1;
 P.src = P.src || { reg: 1, add: 1 };
 P.pos = P.pos || { '動': 1, '名': 1, '形': 1, '副': 1, other: 1 };
 P.day = P.day || '';
+P.xst = P.xst || {};
+for (const s of STATUSES) if (P.xst[s.k] === undefined) P.xst[s.k] = 1;
 P.rate = P.rate || 0.9;
 if (P.chunk === undefined) P.chunk = true;
 let SY = load(SKEY, {});
@@ -110,6 +112,41 @@ function setOsaru(data, fromRemote) {
 }
 const findWord = id => OITEMS[id] || allWords().find(x => x.id === id);
 
+// 例文解説（キクタン分は非公開：Gistに置く。量が多いので端末内は IndexedDB に保存）
+const EXPLAIN_FILE = 'eigo001-explain.json';
+let EXPL = null; // {version, updated, explain:{id:{...}}}
+const idb = (() => {
+  let dbp = null;
+  const open = () => dbp || (dbp = new Promise((res, rej) => {
+    const r = indexedDB.open('eigo001', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  }));
+  const tx = (mode, fn) => open().then(db => new Promise((res, rej) => {
+    const t = db.transaction('kv', mode), q = fn(t.objectStore('kv'));
+    t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error);
+  }));
+  return { get: k => tx('readonly', s => s.get(k)), set: (k, v) => tx('readwrite', s => s.put(v, k)) };
+})();
+const explainReady = ('indexedDB' in window ? idb.get('explain') : Promise.resolve(null))
+  .then(d => { if (d && d.explain) EXPL = d; }).catch(() => {});
+function setExplain(data, fromRemote) {
+  EXPL = data;
+  if ('indexedDB' in window) idb.set('explain', data).catch(e => console.error(e));
+  if (!fromRemote) { SY.explainDirty = 1; saveSY(); }
+}
+const getExp = id => (EXPL && EXPL.explain && EXPL.explain[id]) || (window.EXPLAIN || {})[id] || null;
+const explainCount = () => Object.keys((EXPL && EXPL.explain) || {}).length + Object.keys(window.EXPLAIN || {}).length;
+// 要チェックは「例文の重要ポイント1つ」ごと。キーは "単語ID#ポイント番号"
+const exqOn = key => !!(S.exq[key] && S.exq[key].on);
+const exqAny = id => Object.keys(S.exq).some(k => k.startsWith(id + '#') && S.exq[k].on);
+const xstOf = key => (S.exq[key] && S.exq[key].st) || 'new';
+function setExq(key, patch) {
+  const cur = S.exq[key] || { on: 0, st: 'new' };
+  S.exq[key] = { ...cur, ...patch, t: now() };
+  save();
+}
+
 function customList() {
   return Object.entries(S.custom).filter(([, c]) => !c.del).map(([id, c]) => ({
     id, w: c.w, pos: '追加', ipa: '', ja: c.ja || '（意味未入力）', ety: c.note || '', etyLabel: 'メモ',
@@ -178,6 +215,7 @@ function exBlock(ctx, { en, ja, kana, hw, adv, showJa = true }) {
     <div class="exctl">
       <button class="btn sm" data-act="say" data-text="${esc(en.replace(/\s\/\s?/g, ' '))}">🔊 例文</button>
       ${kana ? `<button class="btn sm" data-act="kana">カタカナ</button>` : ''}
+      ${ctx.startsWith('w:') && getExp(ctx.slice(2)) ? `<button class="btn sm xbtn ${exqAny(ctx.slice(2)) ? 'on' : ''}" data-act="expl" data-eid="${esc(ctx.slice(2))}">例文解説${exqAny(ctx.slice(2)) ? ' ☑' : ''}</button>` : ''}
       ${!showJa && ja ? `<button class="btn sm" data-act="tr">訳</button><div class="exja hidden">${esc(ja)}</div>` : ''}
     </div></div>`;
 }
@@ -214,7 +252,7 @@ function speak(text) {
 let toastT;
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2200); }
 function openSheet(html) { const s = $('#sheet'); $('.sheet-body', s).innerHTML = html; s.classList.remove('hidden'); s.setAttribute('aria-hidden', 'false'); }
-function closeSheet() { const s = $('#sheet'); s.classList.add('hidden'); s.setAttribute('aria-hidden', 'true'); if (pendingRender && !inQuiz()) { pendingRender = false; if ($('#wlist')) renderWordList(); else render(); } }
+function closeSheet() { const s = $('#sheet'); s.classList.add('hidden'); s.setAttribute('aria-hidden', 'true'); if (pendingRender && !inQuiz()) { pendingRender = false; if ($('#wlist')) renderWordList(); else if ($('#xlist')) renderExqList(); else render(); } }
 const inQuiz = () => parseHash().parts.includes('quiz');
 const sheetOpen = () => !$('#sheet').classList.contains('hidden');
 
@@ -492,6 +530,109 @@ function openWordDetail(id) {
   </div>`);
 }
 
+/* ---------- 例文解説（ポップアップ）＆ 例文からの文法 ---------- */
+const CIRC = '①②③④⑤⑥⑦⑧';
+function xstButtons(key) {
+  const st = xstOf(key);
+  return `<div class="wst" data-xkey="${esc(key)}">${MARKS.map(s => `<button data-act="xst" data-key="${esc(key)}" data-st="${s.k}" class="${st === s.k ? 'on' : ''}">${s.l}</button>`).join('')}</div>`;
+}
+const sayBtn = en => `<button class="icon-btn" data-act="say" data-text="${esc(en)}" title="読み上げ">🔊</button>`;
+const slashHTML = s => esc(s).replace(/\s\/\s?/g, ' <span class="slash">/</span> ');
+function pointBody(p) {
+  return `${(p.d || []).map(x => `<p>${esc(x)}</p>`).join('')}
+    ${(p.ex || []).length ? `<ul class="xex">${p.ex.map(([en, ja]) => `<li>${sayBtn(en)}<span><b>${esc(en)}</b><br><span class="muted">${esc(ja)}</span></span></li>`).join('')}</ul>` : ''}`;
+}
+function openExplain(id) {
+  const e = getExp(id), w = findWord(id);
+  if (!e) return toast('この例文の解説データがまだない');
+  const en = e.en || (w && w.ex) || '';
+  openSheet(`<div class="xp" data-xp="${esc(id)}">
+    <div class="wmeta">例文解説${w ? ` ・ 単語「${esc(w.w)}」${w.no ? ` No.${w.no}` : ''}` : ''}</div>
+    <div class="xen">${esc(en)} ${sayBtn(en)}</div>
+    <div class="xja">${esc(e.ja)}</div>
+    <h4>1. 単語ごとの品詞と意味</h4>
+    <div class="xtw"><table class="xt"><thead><tr><th>単語</th><th>品詞</th><th>意味</th></tr></thead>
+      <tbody>${(e.w || []).map(r => `<tr><td><b>${esc(r[0])}</b></td><td>${esc(r[1])}</td><td>${esc(r[2])}</td></tr>`).join('')}</tbody></table></div>
+    <h4>2. 文の構造</h4>
+    <div class="xslash">${slashHTML(e.slash || en)}</div>
+    <div class="xtw"><table class="xt"><thead><tr><th>部分</th><th>文法上の役割</th></tr></thead>
+      <tbody>${(e.s || []).map(r => `<tr><td><b>${esc(r[0])}</b></td><td>${esc(r[1])}</td></tr>`).join('')}</tbody></table></div>
+    <p>基本構造は <b>${esc(e.p)}</b></p>${e.pn ? `<p>${esc(e.pn)}</p>` : ''}
+    <h4>3. 特に重要なポイント</h4>
+    ${(e.k || []).map((p, j) => { const key = id + '#' + j; return `<div class="xk ${exqOn(key) ? 'on' : ''}" data-xk="${esc(key)}">
+      <div class="xkh"><h5>${CIRC[j] || j + 1} ${esc(p.t)}</h5>
+        <label class="xchk"><input type="checkbox" data-act="exq" data-key="${esc(key)}" ${exqOn(key) ? 'checked' : ''}>要チェック</label></div>
+      ${pointBody(p)}
+      ${exqOn(key) ? xstButtons(key) : ''}</div>`; }).join('')}
+    <div class="xsum"><b>今回の重要ポイント</b>${(e.sum || []).map(s => `<div>${esc(s)}</div>`).join('')}</div>
+    ${e.note ? `<p class="small muted">ちなみに：${esc(e.note)}</p>` : ''}
+    <p class="small muted">☑ 要チェックにしたポイントは「B：文法・フレーズ → 例文からの文法」に1つずつ入る</p>
+  </div>`);
+}
+function exqToggle(key, on) {
+  const [id, j] = key.split('#'), e = getExp(id), p = e && e.k && e.k[+j];
+  setExq(key, on ? { on: 1, ti: p ? p.t : '', en: e ? e.en : '' } : { on: 0 });
+  if (on) bump('l');
+  // ポップアップ内をその場で更新（スクロール位置を保つ）
+  const box = document.querySelector(`.sheet-body [data-xk="${CSS.escape(key)}"]`);
+  if (box) {
+    box.classList.toggle('on', on);
+    const sb = box.querySelector('.wst'); if (sb) sb.remove();
+    if (on) box.insertAdjacentHTML('beforeend', xstButtons(key));
+  }
+  if (app.querySelector(`.wcard[data-id="${CSS.escape(id)}"]`)) refreshCard(id);
+  if (isExqPage()) pendingRender = true;
+  toast(on ? '「例文からの文法」に入れた' : '要チェックを外した');
+}
+function setXst(key, st) {
+  setExq(key, { st: xstOf(key) === st ? 'new' : st });
+  bump('l');
+  document.querySelectorAll(`.wst[data-xkey="${CSS.escape(key)}"]`).forEach(el => { el.outerHTML = xstButtons(key); });
+  const c = app.querySelector(`.xcard[data-xkey-card="${CSS.escape(key)}"]`);
+  if (c) c.classList.toggle('done', isLearned(xstOf(key)));
+}
+const isExqPage = () => { const r = parseHash(); return r.sub === 'grammar' && r.id === 'exq'; };
+function exqItems() {
+  return Object.entries(S.exq).filter(([, v]) => v.on).map(([key, v]) => {
+    const [id, j] = key.split('#'), e = getExp(id), p = e && e.k && e.k[+j], w = findWord(id);
+    return { key, id, j: +j, e, p, w, v, st: v.st || 'new', title: (p && p.t) || v.ti || '（解説データ未読み込み）', en: (e && e.en) || v.en || (w && w.ex) || '' };
+  }).sort((a, b) => ((a.w && a.w.no) || 1e9) - ((b.w && b.w.no) || 1e9) || a.id.localeCompare(b.id) || a.j - b.j);
+}
+let xquery = '';
+function filteredExq() {
+  const q = xquery.trim().toLowerCase();
+  return exqItems().filter(x => P.xst[x.st] && (!q || [x.title, x.en, x.e && x.e.ja, x.w && x.w.w, ...((x.e && x.e.tags) || [])].some(s => s && String(s).toLowerCase().includes(q))));
+}
+function xCard(x) {
+  return `<article class="card xcard ${isLearned(x.st) ? 'done' : ''}" data-xkey-card="${esc(x.key)}">
+    <div class="wmeta">${x.w ? `単語「${esc(x.w.w)}」${x.w.no ? ` No.${x.w.no}` : ''}の例文` : '例文'}${x.e && x.e.tags ? ` ・ ${x.e.tags.map(esc).join(' ・ ')}` : ''}</div>
+    <h3 class="xct">${CIRC[x.j] || ''} ${esc(x.title)}</h3>
+    ${xstButtons(x.key)}
+    <div class="xen">${esc(x.en)} ${sayBtn(x.en)}</div>
+    ${x.e ? `<div class="xja">${esc(x.e.ja)}</div>` : ''}
+    ${x.p ? `<div class="xk">${pointBody(x.p)}</div>` : ''}
+    <div class="row" style="margin-top:8px">
+      ${x.e ? `<button class="btn sm" data-act="expl" data-eid="${esc(x.id)}">例文の解説ぜんぶ</button>` : ''}
+      <button class="btn sm" data-act="xoff" data-key="${esc(x.key)}">要チェックを外す</button></div>
+  </article>`;
+}
+function renderExq() {
+  app.innerHTML = `<div class="crumb"><button class="icon-btn" data-go="study/grammar">←</button><h2>例文からの文法</h2></div>
+  <div class="filterbar" id="xbar">
+    <div class="frow opt"><span class="lbl">状態</span>${STATUSES.map(s => `<button class="chip ${P.xst[s.k] ? 'on' : ''}" data-act="xstf" data-k="${s.k}">${s.l}</button>`).join('')}</div>
+    <div class="frow"><input type="search" id="xq" placeholder="文法・単語・例文で検索" value="${esc(xquery)}"><span class="fcount" id="xcount"></span></div>
+  </div>
+  <div class="wlist" id="xlist"></div>`;
+  $('#xq').addEventListener('input', e => { xquery = e.target.value; renderExqList(); });
+  renderExqList();
+}
+function renderExqList() {
+  const all = exqItems(), list = filteredExq();
+  $('#xlist').innerHTML = list.length ? list.map(xCard).join('')
+    : `<div class="empty">${all.length ? '該当するポイントなし' : 'まだ何もない。A：単語の例文にある「例文解説」を開いて、気になるポイントの「要チェック」に☑すると、ここに入る'}</div>`;
+  $('#xcount').textContent = `${list.length} 件`;
+}
+
 /* ---------- B: grammar ---------- */
 function renderGrammar() {
   const item = g => {
@@ -501,11 +642,18 @@ function renderGrammar() {
       <span style="min-width:0"><span class="t">${esc(g.title)}</span> <span class="lv">Lv${g.lv}</span><br><span class="s">${esc(g.summary)}</span></span></button>`;
   };
   const sec = cat => GRAMMAR.filter(g => g.cat === cat);
+  const xs = exqItems(), xd = xs.filter(x => isLearned(x.st)).length;
   app.innerHTML = `<div class="crumb"><button class="icon-btn" data-go="study">←</button><h2>B：文法・フレーズ</h2></div>
+   <div class="gsec-title">例文からの文法</div>
+   <div class="glist"><button class="gitem ${xs.length && xd === xs.length ? 'done' : ''}" data-go="study/grammar/exq">
+     <span class="num">☑</span>
+     <span style="min-width:0"><span class="t">例文からの文法</span> <span class="lv">${xs.length}件</span><br>
+     <span class="s">単語の「例文解説」で要チェックにしたポイント ・ 覚えた以上 ${xd} / ${xs.length}</span></span></button></div>
    <div class="gsec-title">文法（初級から順番に）</div><div class="glist">${sec('文法').map(item).join('')}</div>
    <div class="gsec-title">フレーズ</div><div class="glist">${sec('フレーズ').map(item).join('')}</div>`;
 }
 function renderLesson(id) {
+  if (id === 'exq') return renderExq();
   const i = GRAMMAR.findIndex(g => g.id === id), g = GRAMMAR[i];
   if (!g) { location.hash = 'study/grammar'; return; }
   const done = S.lessons[g.id] && S.lessons[g.id].done;
@@ -868,6 +1016,7 @@ function renderProgress() {
   </div>
   <div class="card panel"><h3>コンテンツ終了までの進捗</h3>
     ${[['登録単語', regDone, reg], ['追加単語', cusDone, cus.length], ['文法', ld(gram), gram.length], ['フレーズ', ld(phr), phr.length],
+      (() => { const xs = exqItems(); return ['例文からの文法', xs.filter(x => isLearned(x.st)).length, xs.length]; })(),
       ...OSARU_COURSES.filter(m => osaruCourse(m.id)).map(m => { const s = courseStats(m); return ['🐵' + m.title, s.done, s.total]; })].map(([n, a, b]) =>
       `<div class="prow"><span class="name">${n}</span><span class="bar"><i style="width:${pct(a, b)}%"></i></span><span class="val">${a} / ${b}（${pct(a, b)}%）</span></div>`).join('')}
     <p class="small muted" style="margin:10px 0 0">📅 ${forecast}</p>
@@ -884,7 +1033,7 @@ function renderProgress() {
     <div class="row"><button class="btn" data-act="syncset">同期設定</button><button class="btn" data-act="export">バックアップ書き出し</button>
     <label class="btn">バックアップ読み込み<input type="file" id="importf" accept=".json" hidden></label>
     <label class="btn">非公開データ読み込み<input type="file" id="wordsf" accept=".json" hidden></label></div>
-    <p class="small muted">非公開の単語データ：${MY && MY.words ? `${MY.words.length}語（${esc(MY.updated || '')}）${SY.wordsDirty ? ' ・ 未アップ' : ''}` : 'なし'} ／ おさるの教材：${OS ? `${OSARU_COURSES.filter(m => osaruCourse(m.id)).length}コース（${esc(OS.updated || '')}）${SY.osaruDirty ? ' ・ 未アップ' : ''}` : 'なし'} ／ 端末ID：${esc(P.deviceId)} ／ アプリ版：${APP_VERSION}</p>
+    <p class="small muted">非公開の単語データ：${MY && MY.words ? `${MY.words.length}語（${esc(MY.updated || '')}）${SY.wordsDirty ? ' ・ 未アップ' : ''}` : 'なし'} ／ おさるの教材：${OS ? `${OSARU_COURSES.filter(m => osaruCourse(m.id)).length}コース（${esc(OS.updated || '')}）${SY.osaruDirty ? ' ・ 未アップ' : ''}` : 'なし'} ／ 例文解説：${EXPL ? `${Object.keys(EXPL.explain).length}文（${esc(EXPL.updated || '')}）${SY.explainDirty ? ' ・ 未アップ' : ''}` : 'なし'} ／ 端末ID：${esc(P.deviceId)} ／ アプリ版：${APP_VERSION}</p>
   </div>`;
   drawChart($('#chart'), days);
   let mt; $('#memo').addEventListener('input', e => { clearTimeout(mt); mt = setTimeout(() => { S.memo[today()] = { text: e.target.value, t: now() }; save(); }, 600); });
@@ -929,11 +1078,11 @@ function canon(o) {
   if (o && typeof o === 'object') return '{' + Object.keys(o).sort().map(k => JSON.stringify(k) + ':' + canon(o[k])).join(',') + '}';
   return JSON.stringify(o);
 }
-const pick = o => ({ words: o.words || {}, custom: o.custom || {}, lessons: o.lessons || {}, log: o.log || {}, memo: o.memo || {}, quiz: o.quiz || {} });
+const pick = o => ({ words: o.words || {}, custom: o.custom || {}, lessons: o.lessons || {}, log: o.log || {}, memo: o.memo || {}, quiz: o.quiz || {}, exq: o.exq || {} });
 function mergeState(a, b) {
   a = pick(a); b = pick(b);
-  const out = { words: {}, custom: {}, lessons: {}, log: {}, memo: {}, quiz: {} };
-  for (const k of ['words', 'custom', 'lessons', 'memo', 'quiz']) {
+  const out = { words: {}, custom: {}, lessons: {}, log: {}, memo: {}, quiz: {}, exq: {} };
+  for (const k of ['words', 'custom', 'lessons', 'memo', 'quiz', 'exq']) {
     for (const id of new Set([...Object.keys(a[k]), ...Object.keys(b[k])])) {
       const x = a[k][id], y = b[k][id];
       out[k][id] = !x ? y : !y ? x : ((y.t || 0) > (x.t || 0) ? y : x);
@@ -971,7 +1120,7 @@ async function sync(manual) {
   if (syncing) { syncAgain = true; return; }
   syncing = true; setSync('busy');
   try {
-    let remote = null, remoteWords = null, remoteOsaru = null;
+    let remote = null, remoteWords = null, remoteOsaru = null, remoteExplain = null;
     if (!SY.gistId) {
       const list = await gh('/gists?per_page=100');
       const g = list.find(g => g.files && g.files[GIST_FILE]);
@@ -997,16 +1146,29 @@ async function sync(manual) {
         if (of.truncated) txt = await (await fetch(of.raw_url, { cache: 'no-store' })).text();
         try { remoteOsaru = JSON.parse(txt); } catch { remoteOsaru = null; }
       }
+      // 例文解説：大きいので、更新日時が違う時だけ本体を取りに行く
+      const xf = g.files[EXPLAIN_FILE];
+      await explainReady;
+      if (xf && !(SY.explainDirty && EXPL)) {
+        const head = (xf.content || '').slice(0, 200).match(/"updated"\s*:\s*"([^"]*)"/);
+        if (!head || !EXPL || head[1] !== EXPL.updated) {
+          let txt = xf.content;
+          if (xf.truncated) txt = await (await fetch(xf.raw_url, { cache: 'no-store' })).text();
+          try { remoteExplain = JSON.parse(txt); } catch { remoteExplain = null; }
+        }
+      }
     }
     // 単語データ・教材データ：この端末で読み込んだ直後ならアップ、そうでなければGist側を採用
     let wordsChanged = false;
-    const pushWords = SY.wordsDirty && MY, pushOsaru = SY.osaruDirty && OS;
+    const pushWords = SY.wordsDirty && MY, pushOsaru = SY.osaruDirty && OS, pushExplain = SY.explainDirty && EXPL;
+    if (!pushExplain && remoteExplain && remoteExplain.explain && remoteExplain.updated !== (EXPL && EXPL.updated)) { setExplain(remoteExplain, true); wordsChanged = true; }
     if (!pushWords && remoteWords && canon(remoteWords) !== canon(MY)) { setMyWords(remoteWords, true); wordsChanged = true; }
     if (!pushOsaru && remoteOsaru && (remoteOsaru.updated !== (OS && OS.updated) || canon(remoteOsaru) !== canon(OS))) { setOsaru(remoteOsaru, true); wordsChanged = true; }
     const merged = mergeState(S, remote || {});
     const mc = canon(merged);
-    if (!remote || mc !== canon(pick(remote)) || pushWords || pushOsaru) {
+    if (!remote || mc !== canon(pick(remote)) || pushWords || pushOsaru || pushExplain) {
       const files = { [GIST_FILE]: { content: JSON.stringify(merged) } };
+      if (pushExplain) files[EXPLAIN_FILE] = { content: JSON.stringify({ version: EXPL.version, updated: EXPL.updated, explain: EXPL.explain }) };
       if (pushWords) files[WORDS_FILE] = { content: JSON.stringify(MY) };
       if (pushOsaru) files[OSARU_FILE] = { content: JSON.stringify(OS) };
       if (SY.gistId) await gh('/gists/' + SY.gistId, { method: 'PATCH', body: JSON.stringify({ files }) });
@@ -1021,6 +1183,7 @@ async function sync(manual) {
     localStorage.setItem(KEY, JSON.stringify(S));
     if (pushWords) SY.wordsDirty = 0;
     if (pushOsaru) SY.osaruDirty = 0;
+    if (pushExplain) SY.explainDirty = 0;
     SY.last = now(); SY.err = ''; saveSY(); setSync('ok');
     if (manual) toast('同期完了');
     if (changedLocal) {
@@ -1028,6 +1191,7 @@ async function sync(manual) {
       if (sheetOpen() || typing || AP) pendingRender = true;
       else if (inQuiz()) { /* 問題を解いている途中は描き直さない */ }
       else if ($('#wlist')) renderWordList(); // スクロール位置を保ったまま反映
+      else if ($('#xlist')) renderExqList();
       else render();
     }
   } catch (e) {
@@ -1061,6 +1225,12 @@ function importWords(e) {
   const f = e.target.files[0]; if (!f) return;
   f.text().then(txt => {
     const d = JSON.parse(txt);
+    if (d && d.explain && typeof d.explain === 'object') { // 例文解説
+      d.updated = d.updated || new Date().toISOString();
+      setExplain(d);
+      render(); toast(`例文解説 ${Object.keys(d.explain).length}文を読み込んだ`);
+      return sync(true);
+    }
     if (d && d.courses && typeof d.courses === 'object') { // おさるの教材
       setOsaru(d);
       render(); toast(`おさるの教材（${Object.keys(d.courses).length}コース）を読み込んだ`);
@@ -1100,6 +1270,10 @@ document.addEventListener('click', e => {
     case 'tr': a.parentElement.querySelector('.exja').classList.toggle('hidden'); break;
     case 'st': { const st = a.dataset.st; setStatus(id, statusOf(id) === st ? 'new' : st); refreshCard(id); break; }
     case 'wpop': openWordDetail(id); break;
+    case 'expl': openExplain(a.dataset.eid); break;
+    case 'xst': setXst(a.dataset.key, a.dataset.st); break;
+    case 'xstf': P.xst[a.dataset.k] = P.xst[a.dataset.k] ? 0 : 1; savePrefs(); a.classList.toggle('on'); renderExqList(); break;
+    case 'xoff': exqToggle(a.dataset.key, false); pendingRender = false; renderExqList(); break;
     case 'stf': P.st[a.dataset.k] = P.st[a.dataset.k] ? 0 : 1; savePrefs(); a.classList.toggle('on'); renderWordList(); break;
     case 'aptoggle': if (AP) apStop(); else apStart(); break;
     case 'apstop': apStop(); break;
@@ -1150,6 +1324,7 @@ document.addEventListener('click', e => {
 document.addEventListener('change', e => {
   const a = e.target.closest('[data-act]'); if (!a) return;
   if (a.dataset.act === 'done') { const id = a.closest('.wcard').dataset.id; setStatus(id, a.checked ? 'done' : 'new'); refreshCard(id); }
+  if (a.dataset.act === 'exq') exqToggle(a.dataset.key, a.checked);
   if (a.dataset.act === 'fld') { P.fields[a.dataset.k] = a.checked ? 1 : 0; savePrefs(); renderWordList(); }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && sheetOpen()) closeSheet(); });
@@ -1190,4 +1365,6 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
 }
 setSync(SY.token ? (navigator.onLine ? 'ok' : 'off') : 'none');
 render();
+// 例文解説は IndexedDB から非同期で読むので、読めたら「例文解説」ボタンを出すために描き直す
+explainReady.then(() => { if (!EXPL || inQuiz() || sheetOpen()) return; if ($('#wlist')) renderWordList(); else if (isExqPage()) renderExqList(); });
 sync();
