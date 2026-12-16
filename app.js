@@ -2,7 +2,7 @@
 /* =========================================================
    英語学習ダッシュボード  (offline-first PWA + GitHub Gist sync)
    ========================================================= */
-const APP_VERSION = 'v12（自動再生の再開位置・Excel出力）';
+const APP_VERSION = 'v13（単語イラスト）';
 const KEY = 'eigo001', PKEY = 'eigo001_prefs', SKEY = 'eigo001_sync';
 const GIST_FILE = 'eigo001-progress.json';
 // 内部キーは以前のまま（自信ゼロ→自信ゼロ、忘れそう→おそらく、習得→覚えた に自動で引き継がれる）
@@ -467,6 +467,7 @@ function wordCard(w) {
      <input type="checkbox" data-act="done" ${isLearned(st) ? 'checked' : ''} title="覚えたにする">
      ${f.word ? `<button class="wword" data-act="wpop" title="タップで意味・例文">${esc(w.w)}</button><span class="wpos">${esc(w.pos)}</span>`
               : `<button class="wword muted" data-act="wpop">？？？</button>`}
+     ${illBtn(w)}
      ${f.ipa && w.ipa ? `<span class="wipa">${esc(w.ipa)}</span>` : '<span class="wipa"></span>'}
      ${w.added ? `<span class="wtag">追加</span>` : ''}
      ${f.audio ? `<button class="icon-btn" data-act="say" data-text="${esc(w.w)}" title="発音を再生">🔊</button>` : ''}
@@ -539,7 +540,7 @@ function openWordDetail(id) {
   const w = findWord(id); if (!w) return;
   openSheet(`<div data-wid="${esc(w.id)}">
     ${w.no ? `<div class="wmeta">No.${String(w.no).padStart(5, '0')}${w.dayLabel ? ` ・ ${esc(w.dayLabel)}` : ''}</div>` : ''}
-    <h3>${esc(w.w)} <span class="wpos">${esc(w.pos)}</span>
+    <h3>${esc(w.w)} <span class="wpos">${esc(w.pos)}</span> ${illBtn(w)}
       <button class="icon-btn" data-act="say" data-text="${esc(w.w)}">🔊</button></h3>
     ${w.ipa ? `<div class="wipa">${esc(w.ipa)}</div>` : ''}
     <div class="wja" style="font-size:17px">${esc(w.ja)}</div>
@@ -1204,6 +1205,7 @@ async function sync(manual) {
     if (pushOsaru) SY.osaruDirty = 0;
     if (pushExplain) SY.explainDirty = 0;
     SY.last = now(); SY.err = ''; saveSY(); setSync('ok');
+    illRefresh(manual); // イラスト一覧（非公開リポジトリ）も確認
     if (manual) toast('同期完了');
     if (changedLocal) {
       const typing = document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName);
@@ -1226,12 +1228,14 @@ function openSyncSettings() {
   openSheet(`<h3>☁️ 同期設定</h3>
    <p class="small muted">進捗は端末に保存（オフラインOK）。ネットにつながってる時は <b>起動時・操作の数秒後・5分ごと・オンライン復帰時・アプリを閉じる時</b> に自動でGitHub（非公開Gist）とマージ同期する。
    各端末で同じトークンを1回入れるだけ。</p>
-   <div class="field"><label>GitHubトークン（gist権限のみ）</label><input id="tok" type="password" value="${esc(SY.token || '')}" placeholder="ghp_... / github_pat_..."></div>
+   <div class="field"><label>GitHubトークン（gist権限。単語イラストも使うなら repo 権限も）</label><input id="tok" type="password" value="${esc(SY.token || '')}" placeholder="ghp_... / github_pat_..."></div>
    <div class="field"><label>Gist ID（空欄なら自動で探す／作る）</label><input id="gid" value="${esc(SY.gistId || '')}"></div>
    <div class="row"><button class="btn primary" data-act="syncsave">保存して同期</button>
      <button class="btn" data-act="syncnow">今すぐ同期</button>
      ${SY.token ? `<button class="btn" data-act="syncoff" style="color:var(--danger)">この端末の同期を解除</button>` : ''}</div>
    <p class="small muted">最終同期：${esc(t)}${SY.err ? `<br><span style="color:var(--danger)">エラー：${esc(SY.err)}</span>` : ''}</p>
+   <div class="field"><label>単語イラスト用の非公開リポジトリ名（トークンに repo 権限が必要）</label><input id="illrepo" value="${esc(SY.illRepo || '')}" placeholder="eigo-illust"></div>
+   <p class="small muted">イラスト：${Object.keys(ILL.items).length}枚${ILL.repo ? `（${esc(ILL.repo)}）` : ''}${ILL.err ? `<br><span style="color:var(--danger)">${esc(ILL.err)}</span>` : ''}</p>
    <div class="field"><label>読み上げ速度：<span id="ratev">${P.rate}</span></label><input type="range" id="rate" min="0.6" max="1.2" step="0.05" value="${P.rate}"></div>`);
   $('#rate').addEventListener('input', e => { P.rate = +e.target.value; $('#ratev').textContent = P.rate; savePrefs(); });
 }
@@ -1339,6 +1343,8 @@ document.addEventListener('click', e => {
   const id = card && (card.dataset.id || card.dataset.wid);
   switch (act) {
     case 'say': speak(a.dataset.text); break;
+    case 'ill': { const w = id && findWord(id); illOpen(a.dataset.no, w && w.w); break; }
+    case 'illclose': illClose(); break;
     case 'kana': a.closest('.exbox').querySelector('.kana').classList.toggle('hidden'); a.classList.toggle('primary'); break;
     case 'tr': a.parentElement.querySelector('.exja').classList.toggle('hidden'); break;
     case 'st': { const st = a.dataset.st; setStatus(id, statusOf(id) === st ? 'new' : st); refreshCard(id); break; }
@@ -1376,7 +1382,7 @@ document.addEventListener('click', e => {
     case 'chunk': P.chunk = !P.chunk; savePrefs(); render(); break;
     case 'ldone': { const lid = a.dataset.id, was = S.lessons[lid] && S.lessons[lid].done; S.lessons[lid] = { done: !was, t: now() }; if (!was) bump('l'); save(); render(); if (!was) toast('レッスン完了！'); break; }
     case 'syncset': openSyncSettings(); break;
-    case 'syncsave': SY.token = $('#tok').value.trim(); SY.gistId = $('#gid').value.trim(); saveSY(); closeSheet(); sync(true); break;
+    case 'syncsave': SY.token = $('#tok').value.trim(); SY.gistId = $('#gid').value.trim(); SY.illRepo = $('#illrepo').value.trim(); saveSY(); closeSheet(); sync(true); illRefresh(true); break;
     case 'syncnow': closeSheet(); sync(true); break;
     case 'syncoff': if (confirm('この端末の同期設定を消す？（学習データは端末に残る）')) { SY = {}; saveSY(); setSync('none'); closeSheet(); } break;
     case 'export': exportData(); break;

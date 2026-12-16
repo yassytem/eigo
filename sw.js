@@ -1,6 +1,6 @@
 // オフライン用キャッシュ。ファイルを更新したら VERSION を上げる
-const VERSION = 'eigo001-v18';
-const ASSETS = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-512.png',
+const VERSION = 'eigo001-v19';
+const ASSETS = ['./', 'index.html', 'style.css', 'app.js', 'illust.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-512.png',
   'brand.css', 'brand.js', 'fonts/pop.woff2', 'img/yasushi.jpg',
   'data/words_verbs.js', 'data/words_nouns.js', 'data/words_adj.js', 'data/grammar.js', 'data/explain.js'];
 
@@ -11,7 +11,8 @@ self.addEventListener('install', e => {
     .then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k))))
+  // 単語イラストの保存領域（eigo-illust-…）は版が変わっても消さない
+  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION && !k.startsWith('eigo-illust')).map(k => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 // 自サイトのファイル：キャッシュを即返しつつ裏で最新に更新（オフラインならキャッシュだけ）

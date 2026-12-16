@@ -88,3 +88,25 @@ body.yx-top .door.osaru .big{font-size:34px}
 @media (max-width:360px){
   body.yx-top .door h3{font-size:22px}
 }
+
+/* ---- 単語イラスト：ボタン（ある＝色付き・立体／ない＝グレー）と全画面ビューア ---- */
+.ill-btn{flex:none;border:0;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:800;line-height:1.5;
+  background:var(--surface2);color:var(--text3);box-shadow:inset 0 0 0 1px var(--line);cursor:pointer;white-space:nowrap}
+.ill-btn.on{color:#fff;background:linear-gradient(180deg,#ff9a5c,#f05a2a);box-shadow:0 3px 0 #a8360f,inset 0 1px 0 rgba(255,255,255,.45);
+  text-shadow:0 1px 0 rgba(0,0,0,.2)}
+.ill-btn.on::before{content:"🖼 ";}
+.ill-btn.on:active{transform:translateY(2px);box-shadow:0 1px 0 #a8360f}
+.sheet-body h3 .ill-btn{vertical-align:middle;margin:0 4px}
+.illv{position:fixed;inset:0;z-index:80;display:grid;place-items:center;padding:max(16px,env(safe-area-inset-top)) 12px max(16px,env(safe-area-inset-bottom))}
+.illv-bg{position:absolute;inset:0;background:rgba(10,10,20,.78);backdrop-filter:blur(3px)}
+.illv-box{position:relative;margin:0;max-width:min(96vw,900px);max-height:100%;display:grid;place-items:center}
+.illv-box img{display:block;max-width:100%;max-height:calc(100dvh - 40px);border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.5);background:#fff}
+.illv-box img:not([src]){display:none}
+.illv-msg{color:#fff;font-weight:700;padding:28px 18px;text-align:center}
+.illv-msg:empty{display:none}
+.illv-x{position:absolute;top:-12px;right:-8px;width:40px;height:40px;border-radius:50%;border:2px solid #fff;
+  background:#1c1f2e;color:#fff;font-size:24px;line-height:1;display:grid;place-items:center;box-shadow:0 4px 12px rgba(0,0,0,.4);cursor:pointer}
+@media (max-width:560px){ .ill-btn{padding:3px 8px;font-size:11px} .illv-x{top:-14px;right:-2px} }
+.whead .wword{flex-shrink:0;max-width:none}
+.whead .wipa{min-width:0;flex:1 1 0}
+@media (max-width:560px){ .ill-btn.on::before{content:none} }
