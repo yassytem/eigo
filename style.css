@@ -322,3 +322,6 @@ table.log td.memo{color:var(--text2);max-width:260px;overflow:hidden;text-overfl
 .xsum b{display:block;margin-bottom:2px}
 .xcard .xct{margin:4px 0 0;font-size:17px}
 .xcard.done{opacity:.85}
+
+/* PCだけに出すボタン（Excel出力など） */
+@media (max-width:760px), (pointer:coarse){ .pc-only{display:none !important} }

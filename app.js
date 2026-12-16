@@ -2,7 +2,7 @@
 /* =========================================================
    英語学習ダッシュボード  (offline-first PWA + GitHub Gist sync)
    ========================================================= */
-const APP_VERSION = 'v11（例文解説・例文からの文法）';
+const APP_VERSION = 'v12（自動再生の再開位置・Excel出力）';
 const KEY = 'eigo001', PKEY = 'eigo001_prefs', SKEY = 'eigo001_sync';
 const GIST_FILE = 'eigo001-progress.json';
 // 内部キーは以前のまま（自信ゼロ→自信ゼロ、忘れそう→おそらく、習得→覚えた に自動で引き継がれる）
@@ -314,16 +314,34 @@ function apStart() {
   if (!f.word && !f.ja && !f.ex) return toast('表示項目の「単語・日本語訳・例文」のどれかにチェックを入れてね');
   const list = filteredWords();
   if (!list.length) return toast('再生する単語がない');
-  // 画面に見えている一番上のカードから開始
-  const cards = [...app.querySelectorAll('.wcard')];
-  const firstVisible = cards.find(c => c.getBoundingClientRect().bottom > 170);
-  const i = Math.max(0, firstVisible ? list.findIndex(w => w.id === firstVisible.dataset.id) : 0);
-  AP = { list, i, token: ++apSeq };
+  AP = { list, i: apStartIndex(list), token: ++apSeq };
   speechSynthesis.cancel();
   apBar(); apRun(AP.token);
 }
+// どこから再生するか
+// ① 止めた単語のカードが画面内にあれば、その単語から再開
+// ② なければ、絞り込みバーの下に見えている一番上のカードから
+//    （再生中に状態を変えて今の絞り込みから外れたカードは飛ばして、次のカードを探す。
+//      以前は見つからないと先頭に戻っていた）
+let apLastId = null;
+function apStartIndex(list) {
+  const idx = new Map(list.map((w, k) => [w.id, k]));
+  const barBottom = (() => { const b = $('#fbar'); return b ? b.getBoundingClientRect().bottom : 0; })();
+  const inView = el => { const r = el.getBoundingClientRect(); return r.bottom > barBottom + 8 && r.top < innerHeight - 40; };
+  if (apLastId && idx.has(apLastId)) {
+    const el = app.querySelector(`.wcard[data-id="${CSS.escape(apLastId)}"]`);
+    if (el && inView(el)) return idx.get(apLastId);
+  }
+  const cards = [...app.querySelectorAll('.wcard')];
+  const k0 = cards.findIndex(inView);
+  if (k0 < 0) return 0;
+  for (let k = k0; k < cards.length; k++) if (idx.has(cards[k].dataset.id)) return idx.get(cards[k].dataset.id);
+  for (let k = k0 - 1; k >= 0; k--) if (idx.has(cards[k].dataset.id)) return idx.get(cards[k].dataset.id);
+  return 0;
+}
 function apStop() {
   if (!AP) return;
+  if (AP.list[AP.i]) apLastId = AP.list[AP.i].id;
   AP = null; speechSynthesis.cancel();
   app.querySelectorAll('.wcard.playing').forEach(c => c.classList.remove('playing'));
   const b = $('#apbar'); if (b) b.remove();
@@ -472,6 +490,7 @@ function renderWords(oc) {
     ${osaruSetsHTML(oc)}`
   : `<div class="crumb"><button class="icon-btn" data-go="study">←</button><h2>A：単語</h2>
     <span style="margin-left:auto" class="row">
+      <button class="btn sm pc-only" data-act="xlsx" title="今の絞り込み結果を Excel で保存">⤓ Excel出力</button>
       <button class="btn sm" data-act="bulk">＋ まとめて追加</button>
     </span></div>`}
   <div class="filterbar collapsed" id="fbar">
@@ -1221,6 +1240,60 @@ function exportData() {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `eigo-backup-${today()}.json`; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
+/* ---------- Excel出力（今の絞り込み結果：No・英単語・品詞・日本語訳） ----------
+   ライブラリなしで .xlsx（中身はXMLをZIPにまとめたもの）を作る */
+const POS_FULL = { '動': '動詞', '名': '名詞', '形': '形容詞', '副': '副詞', '前': '前置詞', '接': '接続詞', '代': '代名詞', '熟': '熟語' };
+const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(b) { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC_T[(c ^ b[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+function zipStore(files) { // 無圧縮ZIP
+  const enc = new TextEncoder(), parts = [], cen = [];
+  let off = 0;
+  const d = new Date(), dt = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate(), tm = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
+  const put = (dv, list) => list.forEach(([p, v, n]) => n === 4 ? dv.setUint32(p, v, true) : dv.setUint16(p, v, true));
+  for (const f of files) {
+    const name = enc.encode(f.name), data = enc.encode(f.data), crc = crc32(data);
+    const h = new DataView(new ArrayBuffer(30));
+    put(h, [[0, 0x04034b50, 4], [4, 20, 2], [6, 0x0800, 2], [8, 0, 2], [10, tm, 2], [12, dt, 2], [14, crc, 4], [18, data.length, 4], [22, data.length, 4], [26, name.length, 2], [28, 0, 2]]);
+    const c = new DataView(new ArrayBuffer(46));
+    put(c, [[0, 0x02014b50, 4], [4, 20, 2], [6, 20, 2], [8, 0x0800, 2], [10, 0, 2], [12, tm, 2], [14, dt, 2], [16, crc, 4], [20, data.length, 4], [24, data.length, 4], [28, name.length, 2],
+      [30, 0, 2], [32, 0, 2], [34, 0, 2], [36, 0, 2], [38, 0, 4], [42, off, 4]]);
+    parts.push(h, name, data); cen.push(c, name);
+    off += 30 + name.length + data.length;
+  }
+  const cenSize = cen.reduce((s, x) => s + x.byteLength, 0);
+  const e = new DataView(new ArrayBuffer(22));
+  put(e, [[0, 0x06054b50, 4], [4, 0, 2], [6, 0, 2], [8, files.length, 2], [10, files.length, 2], [12, cenSize, 4], [16, off, 4], [20, 0, 2]]);
+  return new Blob([...parts, ...cen, e], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+}
+function makeXlsx(rows, widths) {
+  const x = s => String(s ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const col = i => String.fromCharCode(65 + i);
+  const sheetRows = rows.map((r, ri) => `<row r="${ri + 1}">${r.map((v, ci) => {
+    const ref = col(ci) + (ri + 1), st = ri === 0 ? ' s="1"' : '';
+    return typeof v === 'number' ? `<c r="${ref}"${st}><v>${v}</v></c>` : `<c r="${ref}" t="inlineStr"${st}><is><t xml:space="preserve">${x(v)}</t></is></c>`;
+  }).join('')}</row>`).join('');
+  const last = col(rows[0].length - 1) + rows.length;
+  const NS = 'http://schemas.openxmlformats.org';
+  const XH = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+  return zipStore([
+    { name: '[Content_Types].xml', data: `${XH}<Types xmlns="${NS}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>` },
+    { name: '_rels/.rels', data: `${XH}<Relationships xmlns="${NS}/package/2006/relationships"><Relationship Id="rId1" Type="${NS}/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>` },
+    { name: 'xl/workbook.xml', data: `${XH}<workbook xmlns="${NS}/spreadsheetml/2006/main" xmlns:r="${NS}/officeDocument/2006/relationships"><sheets><sheet name="単語" sheetId="1" r:id="rId1"/></sheets></workbook>` },
+    { name: 'xl/_rels/workbook.xml.rels', data: `${XH}<Relationships xmlns="${NS}/package/2006/relationships"><Relationship Id="rId1" Type="${NS}/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${NS}/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>` },
+    { name: 'xl/styles.xml', data: `${XH}<styleSheet xmlns="${NS}/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Yu Gothic"/></font><font><b/><sz val="11"/><name val="Yu Gothic"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs></styleSheet>` },
+    { name: 'xl/worksheets/sheet1.xml', data: `${XH}<worksheet xmlns="${NS}/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${sheetRows}</sheetData><autoFilter ref="A1:${last}"/></worksheet>` }
+  ]);
+}
+function exportWordsXlsx() {
+  const list = filteredWords();
+  if (!list.length) return toast('出力する単語がない');
+  const rows = [['No', '英単語', '品詞', '日本語訳']].concat(list.map(w => [w.no || w.oi || '', w.w, POS_FULL[w.pos] || w.pos || '', w.ja || '']));
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(makeXlsx(rows, [8, 22, 10, 60]));
+  a.download = `単語リスト_${today()}_${list.length}語.xlsx`; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  toast(`${list.length}語を Excel に出力した`);
+}
 function importWords(e) {
   const f = e.target.files[0]; if (!f) return;
   f.text().then(txt => {
@@ -1283,6 +1356,7 @@ document.addEventListener('click', e => {
     case 'srcf': P.src[a.dataset.k] = P.src[a.dataset.k] ? 0 : 1; savePrefs(); a.classList.toggle('on'); renderWordList(); break;
     case 'fbar': $('#fbar').classList.toggle('collapsed'); break;
     case 'bulk': openBulk(); break;
+    case 'xlsx': exportWordsXlsx(); break;
     case 'bulkgo': {
       let n = 0;
       $('#bulk').value.split(/\r?\n/).forEach(line => {
