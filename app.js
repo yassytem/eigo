@@ -2,7 +2,7 @@
 /* =========================================================
    英語学習ダッシュボード  (offline-first PWA + GitHub Gist sync)
    ========================================================= */
-const APP_VERSION = 'v13（単語イラスト）';
+const APP_VERSION = 'v14（再生間隔）';
 const KEY = 'eigo001', PKEY = 'eigo001_prefs', SKEY = 'eigo001_sync';
 const GIST_FILE = 'eigo001-progress.json';
 // 内部キーは以前のまま（自信ゼロ→自信ゼロ、忘れそう→おそらく、習得→覚えた に自動で引き継がれる）
@@ -42,6 +42,8 @@ P.day = P.day || '';
 P.xst = P.xst || {};
 for (const s of STATUSES) if (P.xst[s.k] === undefined) P.xst[s.k] = 1;
 P.rate = P.rate || 0.9;
+const clampGap = v => { v = Math.round(parseFloat(v) * 2) / 2; return isNaN(v) ? 1 : Math.min(30, Math.max(0, v)); };
+P.gap = P.gap === undefined ? 1 : clampGap(P.gap); // 自動再生の間隔（秒）
 if (P.chunk === undefined) P.chunk = true;
 let SY = load(SKEY, {});
 let query = '';
@@ -282,6 +284,7 @@ window.addEventListener('hashchange', () => {
 
 /* ---------- 自動再生 ----------
    表示項目の「単語・日本語訳・例文」のチェックで読み上げ内容が変わる
+   ※「→1秒→」の秒数は自動再生ボタン横の入力欄（P.gap）で変えられる
    単語のみ        : 単語 →1秒→ 次
    単語＋日本語訳  : 単語 →1秒→ 日本語 →1秒→ 次
    単語＋訳＋例文  : 単語 →1秒→ 日本語 → 例文 → 例文の訳 →1秒→ 次
@@ -378,18 +381,18 @@ async function apRun(token) {
     if (f.word) { await say(w.w, 'en-US'); spoke = true; }
     if (!alive()) return;
     if (f.ja && w.ja) {
-      if (spoke) await wait(1000); if (!alive()) return;
+      if (spoke) await wait(P.gap * 1000); if (!alive()) return;
       await say(cleanJa(w.ja), 'ja-JP'); spoke = true; if (!alive()) return;
       if (f.ex && w.ex) {                      // 日本語のすぐ後に例文＆訳
         await say(w.ex, 'en-US'); if (!alive()) return;
         if (w.exJa) await say(w.exJa, 'ja-JP');
       }
     } else if (f.ex && w.ex) {
-      if (spoke) await wait(1000); if (!alive()) return;
+      if (spoke) await wait(P.gap * 1000); if (!alive()) return;
       await say(w.ex, 'en-US');
     }
     if (!alive()) return;
-    await wait(1000);
+    await wait(P.gap * 1000);
     if (!alive()) return;
     AP.i++;
   }
@@ -503,6 +506,7 @@ function renderWords(oc) {
       <button class="chip ${P.src.reg ? 'on' : ''}" data-act="srcf" data-k="reg">登録単語</button>
       <button class="chip ${P.src.add ? 'on' : ''}" data-act="srcf" data-k="add">追加単語</button></div>`}
     <div class="frow"><button class="btn sm ${AP ? 'primary' : ''}" id="apbtn" data-act="aptoggle" style="flex:none">${AP ? '■ 停止' : '▶ 自動再生'}</button>
+      <label class="apgap" title="自動再生の間隔（秒）"><input type="number" id="apgap" min="0" max="30" step="0.5" inputmode="decimal" value="${P.gap}">秒</label>
       <input type="search" id="q" placeholder="${oc ? '単語・意味・No（例 1～10）' : '単語・意味・No（例 200～300）'}" value="${esc(query)}">
       <button class="btn sm ftoggle" data-act="fbar">絞り込み ▾</button><span class="fcount" id="fcount"></span></div>
   </div>
@@ -512,6 +516,7 @@ function renderWords(oc) {
     <span>※例文の単語はどれでもタップで単語帳に追加できる</span></div>
   <div class="wlist" id="wlist"></div>`;
   $('#q').addEventListener('input', e => { query = e.target.value; renderWordList(); });
+  $('#apgap').addEventListener('change', e => { P.gap = clampGap(e.target.value); e.target.value = P.gap; savePrefs(); });
   const ds = $('#dayf'); if (ds) ds.addEventListener('change', e => { P.day = e.target.value; savePrefs(); renderWordList(); });
   renderWordList();
 }
