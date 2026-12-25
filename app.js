@@ -2,7 +2,7 @@
 /* =========================================================
    英語学習ダッシュボード  (offline-first PWA + GitHub Gist sync)
    ========================================================= */
-const APP_VERSION = 'v14（再生間隔）';
+const APP_VERSION = 'v16（覚え方・絞り込み連番）';
 const KEY = 'eigo001', PKEY = 'eigo001_prefs', SKEY = 'eigo001_sync';
 const GIST_FILE = 'eigo001-progress.json';
 // 内部キーは以前のまま（自信ゼロ→自信ゼロ、忘れそう→おそらく、習得→覚えた に自動で引き継がれる）
@@ -39,6 +39,7 @@ for (const s of STATUSES) if (P.st[s.k] === undefined) P.st[s.k] = 1;
 P.src = P.src || { reg: 1, add: 1 };
 P.pos = P.pos || { '動': 1, '名': 1, '形': 1, '副': 1, other: 1 };
 P.day = P.day || '';
+P.lv = P.lv || { b: 1, a: 1 }; // レベル：b=基礎（ターゲット1900レベル） a=それ以外
 P.xst = P.xst || {};
 for (const s of STATUSES) if (P.xst[s.k] === undefined) P.xst[s.k] = 1;
 P.rate = P.rate || 0.9;
@@ -70,8 +71,10 @@ let GLOSS = {}, WMAP = {};
 function setupWords() {
   const mine = (MY && MY.words || []).map(w => ({ ...w, ex: w.ex || '', adv: w.adv || [] }));
   const mineSet = new Set(mine.map(w => w.w.toLowerCase()));
+  // 公開単語の追加情報（覚え方 mn・基本の訳 ja2・基礎クラス t19）は data/extra.js
+  const XT = window.WORD_EXTRA || {};
   // 非公開データに同じ単語があれば、そっちを優先
-  BASE_WORDS = mine.concat((window.WORDS || []).filter(w => !mineSet.has(w.w.toLowerCase())));
+  BASE_WORDS = mine.concat((window.WORDS || []).filter(w => !mineSet.has(w.w.toLowerCase())).map(w => XT[w.id] ? { ...w, ...XT[w.id] } : w));
   GLOSS = {}; WMAP = {};
   for (const w of BASE_WORDS) for (const a of (w.adv || [])) GLOSS[a.w.toLowerCase()] = a;
   for (const g of GRAMMAR) for (const e of g.examples) for (const a of (e.adv || [])) GLOSS[a.w.toLowerCase()] = a;
@@ -298,18 +301,48 @@ function cleanJa(s) {
     .replace(/～/g, '').replace(/［/g, '、').replace(/］/g, '')
     .replace(/\.{2,}|…/g, '').replace(/\s+/g, ' ').trim();
 }
-function say(text, lang) {
+// 1回しゃべる。結果 'ok'／'fail'（すぐエラーや一瞬で終わった＝鳴らなかった）
+function sayOnce(text, lang) {
   return new Promise(res => {
-    if (!text) return res();
     const u = new SpeechSynthesisUtterance(text);
     u.lang = lang;
     if (lang === 'en-US') { if (voice) u.voice = voice; u.rate = P.rate; }
     else { if (jaVoice) u.voice = jaVoice; u.rate = 1.05; }
-    let done = false; const fin = () => { if (!done) { done = true; res(); } };
-    u.onend = fin; u.onerror = fin;
-    setTimeout(fin, 4000 + text.length * 300); // 端末によってonendが来ない時の保険
+    const t0 = performance.now();
+    let done = false; const fin = r => { if (!done) { done = true; res(r); } };
+    u.onend = () => fin(performance.now() - t0 < 120 ? 'fail' : 'ok');
+    u.onerror = e => fin(e && (e.error === 'interrupted' || e.error === 'canceled') ? 'stop' : 'fail');
+    setTimeout(() => fin('ok'), 4000 + text.length * 300); // 端末によってonendが来ない時の保険
+    if (speechSynthesis.paused) speechSynthesis.resume();   // iPhoneで勝手に一時停止状態になることがある
     speechSynthesis.speak(u);
   });
+}
+// 間が空いた後に音声エンジンが寝ていて1回目が鳴らずに飛ばされることがあるので、その時だけもう1回
+async function say(text, lang) {
+  if (!text) return;
+  if (await sayOnce(text, lang) === 'fail' && AP) { speechSynthesis.cancel(); await wait(150); if (AP) await sayOnce(text, lang); }
+}
+/* 自動再生中の「無音の間」に音声出力が眠らないようにする
+   （間隔を2秒以上にすると、Bluetoothイヤホンや iPhone のスピーカーが省電力で切れて、
+     次の読み上げの頭が欠けたり飛んだりする → 聞こえない程度のごく小さな音を流し続けて起こしておく） */
+let keepCtx = null, keepNode = null;
+function keepAwakeOn() {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+    if (!keepCtx) keepCtx = new AC();
+    if (keepCtx.state === 'suspended') keepCtx.resume();
+    if (keepNode) return;
+    const len = keepCtx.sampleRate * 2, buf = keepCtx.createBuffer(1, len, keepCtx.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * 0.0004; // -68dB 程度のごく小さなノイズ（耳には聞こえない）
+    const src = keepCtx.createBufferSource(); src.buffer = buf; src.loop = true;
+    src.connect(keepCtx.destination); src.start();
+    keepNode = src;
+  } catch (e) { console.warn(e); }
+}
+function keepAwakeOff() {
+  try { if (keepNode) { keepNode.stop(); keepNode.disconnect(); } } catch { }
+  keepNode = null;
+  if (keepCtx && keepCtx.state === 'running') keepCtx.suspend().catch(() => { });
 }
 function apStart() {
   if (!('speechSynthesis' in window)) return toast('この端末は音声読み上げ非対応みたい');
@@ -319,6 +352,7 @@ function apStart() {
   if (!list.length) return toast('再生する単語がない');
   AP = { list, i: apStartIndex(list), token: ++apSeq };
   speechSynthesis.cancel();
+  keepAwakeOn(); // ボタンを押した瞬間（ユーザー操作中）に起動しないと iPhone では鳴らせない
   apBar(); apRun(AP.token);
 }
 // どこから再生するか
@@ -345,7 +379,7 @@ function apStartIndex(list) {
 function apStop() {
   if (!AP) return;
   if (AP.list[AP.i]) apLastId = AP.list[AP.i].id;
-  AP = null; speechSynthesis.cancel();
+  AP = null; speechSynthesis.cancel(); keepAwakeOff();
   app.querySelectorAll('.wcard.playing').forEach(c => c.classList.remove('playing'));
   const b = $('#apbar'); if (b) b.remove();
   const btn = $('#apbtn'); if (btn) { btn.textContent = '▶ 自動再生'; btn.classList.remove('primary'); }
@@ -452,7 +486,7 @@ function filteredWords() {
   const oc = curCardCourse();
   if (oc) return osaruItems(oc.id).filter(w => P.st[statusOf(w.id)] &&
     (!q || (nq ? (w.oi >= Math.min(nq.min, nq.max) && w.oi <= Math.max(nq.min, nq.max)) : (w.w.toLowerCase().includes(q) || (w.ja || '').includes(q)))));
-  return allWords().filter(w => P.st[statusOf(w.id)] && P.src[w.added ? 'add' : 'reg'] && P.pos[posKey(w.pos)] &&
+  return allWords().filter(w => P.st[statusOf(w.id)] && P.src[w.added ? 'add' : 'reg'] && P.pos[posKey(w.pos)] && P.lv[w.t19 ? 'b' : 'a'] &&
     (!P.day || String(w.day) === P.day) &&
     (!q || (nq ? (w.no && w.no >= Math.min(nq.min, nq.max) && w.no <= Math.max(nq.min, nq.max))
                 : (w.w.toLowerCase().includes(q) || (w.ja || '').includes(q)))));
@@ -461,22 +495,71 @@ function statusButtons(st, added) {
   return `<div class="wst">${MARKS.map(s => `<button data-act="st" data-st="${s.k}" class="${st === s.k ? 'on' : ''}">${s.l}</button>`).join('')}
     ${added ? `<button data-act="editc" title="編集">✎</button>` : ''}</div>`;
 }
+// 基本の訳：単語帳に載っていない代表的な訳（色を分けて表示）
+const ja2HTML = w => w && w.ja2 ? `<div class="wja2"><span class="ja2lbl">基本の訳</span>${esc(w.ja2)}</div>` : '';
+
+/* ---------- 覚え方（おもしろ・こじつけ） ----------
+   単語データの mn に入れる（キクタン分は非公開の eigo-mywords.json の中）
+   mn = { g:こじつけ, s:場面, alt:[[こじつけ,場面],...], best:イチオシ・語源, ex:[英文,訳], pts:[ポイント,...] } */
+const getMn = w => (w && w.mn && w.mn.g) ? w.mn : null;
+function mnBtn(w) {
+  if (!w || w.osaru) return '';
+  const on = !!getMn(w);
+  return `<button class="mn-btn ${on ? 'on' : ''}" data-act="mn" data-mid="${esc(w.id)}" title="${on ? '覚え方を見る' : '覚え方はまだない'}">覚え方</button>`;
+}
+function openMn(id) {
+  const w = findWord(id), m = getMn(w);
+  if (!m) return toast('この単語の覚え方はまだない');
+  openSheet(`<div class="mnp" data-wid="${esc(w.id)}">
+    <div class="wmeta">覚え方${w.no ? ` ・ No.${String(w.no).padStart(5, '0')}` : ''}${w.dayLabel ? ` ・ ${esc(w.dayLabel)}` : ''}</div>
+    <h3>${esc(w.w)} <span class="wpos">${esc(w.pos)}</span> ${illBtn(w)}
+      <button class="icon-btn" data-act="say" data-text="${esc(w.w)}">🔊</button></h3>
+    ${w.ipa ? `<div class="wipa">${esc(w.ipa)}</div>` : ''}
+    <div class="wja">${esc(w.ja)}</div>${ja2HTML(w)}
+    <div class="mn-main"><div class="mn-g">${esc(m.g)}</div>${m.s ? `<div class="mn-s">${esc(m.s)}</div>` : ''}</div>
+    ${(m.alt || []).length ? `<h4>他にもこじつけるなら</h4><ul class="mn-alt">${m.alt.map(a => `<li><b>${esc(a[0])}</b>${a[1] ? `<br><span class="muted">${esc(a[1])}</span>` : ''}</li>`).join('')}</ul>` : ''}
+    ${m.best ? `<h4>イチオシ・語源</h4><p>${esc(m.best)}</p>` : ''}
+    ${m.ex && m.ex[0] ? `<h4>例文</h4><ul class="xex"><li>${sayBtn(m.ex[0])}<span><b>${esc(m.ex[0])}</b><br><span class="muted">${esc(m.ex[1] || '')}</span></span></li></ul>` : ''}
+    ${(m.pts || []).length ? `<h4>ポイント</h4><ul class="mn-pts">${m.pts.map(p => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}
+  </div>`);
+}
+
+/* ---------- 絞り込み連番 ----------
+   ふだん：今の絞り込み結果に上から 1,2,3… を振る
+   SET中 ：SETを押した瞬間の並びで番号を固定（状態を変えて一覧から消えても、残りの番号は変わらない）
+   単語帳ごと（A単語／おさるの各単語帳）に端末内で保存 */
+P.seq = P.seq || {};
+const seqKey = () => { const oc = curCardCourse(); return oc ? 'o:' + oc.id : 'words'; };
+let SEQNO = new Map(), SEQSET = false;
+function seqToggle() {
+  const k = seqKey();
+  if (P.seq[k]) { delete P.seq[k]; toast('連番のSETを解除した'); }
+  else {
+    const ids = filteredWords().map(w => w.id);
+    if (!ids.length) return toast('SETする単語がない');
+    P.seq[k] = ids; toast(`${ids.length}語に連番をSETした`);
+  }
+  savePrefs(); renderWordList();
+}
+
 function wordCard(w) {
-  const f = P.fields, st = statusOf(w.id);
+  const f = P.fields, st = statusOf(w.id), n = SEQNO.get(w.id);
+  const lvTag = w.t19 ? `<span class="lvtag" title="基礎クラス（ターゲット1900レベル）">基礎</span>` : '';
+  const meta = w.no ? `No.${String(w.no).padStart(5, '0')}${w.dayLabel ? ` ・ ${esc(w.dayLabel)}` : ''}${lvTag}`
+             : w.osaru ? `No.${w.oi}${w.group ? ` ・ ${esc(w.group)}` : ''}` : lvTag;
   return `<article class="card wcard ${isLearned(st) ? 'done' : ''}" data-id="${esc(w.id)}">
-   ${w.no ? `<div class="wmeta">No.${String(w.no).padStart(5, '0')}${w.dayLabel ? ` ・ ${esc(w.dayLabel)}` : ''}</div>` : ''}
-   ${w.osaru ? `<div class="wmeta">No.${w.oi}${w.group ? ` ・ ${esc(w.group)}` : ''}</div>` : ''}
+   ${meta || n ? `<div class="wtop"><span class="wmeta">${meta}</span>${n ? `<span class="seqno ${SEQSET ? 'set' : ''}" title="${SEQSET ? '絞り込み連番（SET中）' : '絞り込み連番'}">${n}</span>` : ''}</div>` : ''}
    <div class="whead">
      <input type="checkbox" data-act="done" ${isLearned(st) ? 'checked' : ''} title="覚えたにする">
      ${f.word ? `<button class="wword" data-act="wpop" title="タップで意味・例文">${esc(w.w)}</button><span class="wpos">${esc(w.pos)}</span>`
               : `<button class="wword muted" data-act="wpop">？？？</button>`}
-     ${illBtn(w)}
+     ${illBtn(w)}${mnBtn(w)}
      ${f.ipa && w.ipa ? `<span class="wipa">${esc(w.ipa)}</span>` : '<span class="wipa"></span>'}
      ${w.added ? `<span class="wtag">追加</span>` : ''}
      ${f.audio ? `<button class="icon-btn" data-act="say" data-text="${esc(w.w)}" title="発音を再生">🔊</button>` : ''}
    </div>
    ${statusButtons(st, w.added)}
-   ${f.ja ? `<div class="wja">${esc(w.ja)}</div>` : ''}
+   ${f.ja ? `<div class="wja">${esc(w.ja)}</div>${ja2HTML(w)}` : ''}
    ${f.ety && w.ety ? `<div class="wety"><b>${w.etyLabel || '語源'}</b>${esc(w.ety)}</div>` : ''}
    ${f.ex && w.ex ? exBlock('w:' + w.id, { en: w.ex, ja: w.exJa, kana: w.kana, hw: w.w, adv: w.adv, showJa: !!f.ja }) : ''}
   </article>`;
@@ -502,6 +585,9 @@ function renderWords(oc) {
     ${oc ? '' : `<div class="frow"><span class="lbl">品詞</span>${POS_CHIPS.map(p => `<button class="chip ${P.pos[p.k] ? 'on' : ''}" data-act="posf" data-k="${p.k}">${p.l}</button>`).join('')}
       ${dayOptions().length ? `<select id="dayf" class="daysel"><option value="">Day：すべて</option>${dayOptions().map(([d, l]) => `<option value="${d}" ${P.day === String(d) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>` : ''}</div>`}
     <div class="frow opt"><span class="lbl">状態</span>${STATUSES.map(s => `<button class="chip ${P.st[s.k] ? 'on' : ''}" data-act="stf" data-k="${s.k}">${s.l}</button>`).join('')}</div>
+    ${oc ? '' : `<div class="frow opt"><span class="lbl">レベル</span>
+      <button class="chip ${P.lv.b ? 'on' : ''}" data-act="lvf" data-k="b">基礎（ターゲット1900）</button>
+      <button class="chip ${P.lv.a ? 'on' : ''}" data-act="lvf" data-k="a">それ以外</button></div>`}
     ${oc ? '' : `<div class="frow opt"><span class="lbl">種類</span>
       <button class="chip ${P.src.reg ? 'on' : ''}" data-act="srcf" data-k="reg">登録単語</button>
       <button class="chip ${P.src.add ? 'on' : ''}" data-act="srcf" data-k="add">追加単語</button></div>`}
@@ -509,6 +595,7 @@ function renderWords(oc) {
       <label class="apgap" title="自動再生の間隔（秒）"><input type="number" id="apgap" min="0" max="30" step="0.5" inputmode="decimal" value="${P.gap}">秒</label>
       <input type="search" id="q" placeholder="${oc ? '単語・意味・No（例 1～10）' : '単語・意味・No（例 200～300）'}" value="${esc(query)}">
       <button class="btn sm ftoggle" data-act="fbar">絞り込み ▾</button><span class="fcount" id="fcount"></span></div>
+    <div class="frow seqrow"><button class="btn sm seqbtn" id="seqbtn" data-act="seqset" title="今の絞り込み結果に連番を固定する／解除する">絞り込み連番SET</button><span class="seqinfo" id="seqinfo"></span></div>
   </div>
   <div class="legend"><span><i style="background:var(--head)"></i>見出し語</span>
     <span><i style="background:var(--adv-soft);border-bottom:2px dotted var(--adv)"></i>Basic超え（タップで解説）</span>
@@ -521,9 +608,18 @@ function renderWords(oc) {
   renderWordList();
 }
 function renderWordList() {
-  const list = filteredWords();
+  const list = filteredWords(), set = P.seq[seqKey()];
+  SEQSET = !!set;
+  SEQNO = new Map(set ? set.map((id, i) => [id, i + 1]) : list.map((w, i) => [w.id, i + 1]));
   $('#wlist').innerHTML = list.length ? list.map(wordCard).join('') : `<div class="empty">該当する単語なし</div>`;
   $('#fcount').textContent = `${list.length} 語`;
+  const b = $('#seqbtn'), info = $('#seqinfo');
+  if (b) { b.textContent = set ? 'SET解除' : '絞り込み連番SET'; b.classList.toggle('primary', !!set); }
+  if (info) {
+    if (set) { const left = list.filter(w => SEQNO.has(w.id)).length;
+      info.innerHTML = `SET <b>${set.length}</b>語 ・ 残り <b>${left}</b> ・ 移動済み <b>${set.length - left}</b>`; }
+    else info.textContent = '';
+  }
 }
 function refreshCard(id) {
   const el = app.querySelector(`.wcard[data-id="${CSS.escape(id)}"]`);
@@ -545,10 +641,10 @@ function openWordDetail(id) {
   const w = findWord(id); if (!w) return;
   openSheet(`<div data-wid="${esc(w.id)}">
     ${w.no ? `<div class="wmeta">No.${String(w.no).padStart(5, '0')}${w.dayLabel ? ` ・ ${esc(w.dayLabel)}` : ''}</div>` : ''}
-    <h3>${esc(w.w)} <span class="wpos">${esc(w.pos)}</span> ${illBtn(w)}
+    <h3>${esc(w.w)} <span class="wpos">${esc(w.pos)}</span> ${illBtn(w)}${mnBtn(w)}
       <button class="icon-btn" data-act="say" data-text="${esc(w.w)}">🔊</button></h3>
     ${w.ipa ? `<div class="wipa">${esc(w.ipa)}</div>` : ''}
-    <div class="wja" style="font-size:17px">${esc(w.ja)}</div>
+    <div class="wja" style="font-size:17px">${esc(w.ja)}</div>${ja2HTML(w)}
     ${w.ety ? `<div class="wety"><b>${w.etyLabel || '語源'}</b>${esc(w.ety)}</div>` : ''}
     ${w.ex ? exBlock('w:' + w.id, { en: w.ex, ja: w.exJa, kana: w.kana, hw: w.w, adv: w.adv, showJa: true }) : ''}
     <div style="margin-top:12px">${statusButtons(statusOf(w.id), w.added)}</div>
@@ -1296,9 +1392,9 @@ function makeXlsx(rows, widths) {
 function exportWordsXlsx() {
   const list = filteredWords();
   if (!list.length) return toast('出力する単語がない');
-  const rows = [['No', '英単語', '品詞', '日本語訳']].concat(list.map(w => [w.no || w.oi || '', w.w, POS_FULL[w.pos] || w.pos || '', w.ja || '']));
+  const rows = [['No', '英単語', '品詞', '日本語訳', '基本の訳', '基礎']].concat(list.map(w => [w.no || w.oi || '', w.w, POS_FULL[w.pos] || w.pos || '', w.ja || '', w.ja2 || '', w.t19 ? '基礎' : '']));
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(makeXlsx(rows, [8, 22, 10, 60]));
+  a.href = URL.createObjectURL(makeXlsx(rows, [8, 22, 10, 60, 40, 6]));
   a.download = `単語リスト_${today()}_${list.length}語.xlsx`; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   toast(`${list.length}語を Excel に出力した`);
@@ -1350,6 +1446,8 @@ document.addEventListener('click', e => {
     case 'say': speak(a.dataset.text); break;
     case 'ill': { const w = id && findWord(id); illOpen(a.dataset.no, w && w.w); break; }
     case 'illclose': illClose(); break;
+    case 'mn': openMn(a.dataset.mid); break;
+    case 'seqset': seqToggle(); break;
     case 'kana': a.closest('.exbox').querySelector('.kana').classList.toggle('hidden'); a.classList.toggle('primary'); break;
     case 'tr': a.parentElement.querySelector('.exja').classList.toggle('hidden'); break;
     case 'st': { const st = a.dataset.st; setStatus(id, statusOf(id) === st ? 'new' : st); refreshCard(id); break; }
@@ -1358,6 +1456,7 @@ document.addEventListener('click', e => {
     case 'xst': setXst(a.dataset.key, a.dataset.st); break;
     case 'xstf': P.xst[a.dataset.k] = P.xst[a.dataset.k] ? 0 : 1; savePrefs(); a.classList.toggle('on'); renderExqList(); break;
     case 'xoff': exqToggle(a.dataset.key, false); pendingRender = false; renderExqList(); break;
+    case 'lvf': P.lv[a.dataset.k] = P.lv[a.dataset.k] ? 0 : 1; savePrefs(); a.classList.toggle('on'); renderWordList(); break;
     case 'stf': P.st[a.dataset.k] = P.st[a.dataset.k] ? 0 : 1; savePrefs(); a.classList.toggle('on'); renderWordList(); break;
     case 'aptoggle': if (AP) apStop(); else apStart(); break;
     case 'apstop': apStop(); break;
@@ -1382,7 +1481,7 @@ document.addEventListener('click', e => {
     case 'editc': openEditCustom(a.dataset.cid || id); break;
     case 'savec': { const c = S.custom[a.dataset.cid]; Object.assign(c, { w: $('#ew').value.trim() || c.w, ja: $('#eja').value, note: $('#enote').value, ex: $('#eex').value, t: now() }); save(); closeSheet(); render(); break; }
     case 'delc': if (confirm('この単語を削除する？')) { S.custom[a.dataset.cid] = { ...S.custom[a.dataset.cid], del: 1, t: now() }; save(); closeSheet(); render(); } break;
-    case 'jump': closeSheet(); query = a.dataset.w; lastList = 'words'; P.st = Object.fromEntries(STATUSES.map(s => [s.k, 1])); P.src = { reg: 1, add: 1 }; P.pos = { '動': 1, '名': 1, '形': 1, '副': 1, other: 1 }; P.day = '';
+    case 'jump': closeSheet(); query = a.dataset.w; lastList = 'words'; P.st = Object.fromEntries(STATUSES.map(s => [s.k, 1])); P.src = { reg: 1, add: 1 }; P.pos = { '動': 1, '名': 1, '形': 1, '副': 1, other: 1 }; P.lv = { b: 1, a: 1 }; P.day = '';
       if (parseHash().sub === 'words') renderWords(); else location.hash = 'study/words'; break;
     case 'chunk': P.chunk = !P.chunk; savePrefs(); render(); break;
     case 'ldone': { const lid = a.dataset.id, was = S.lessons[lid] && S.lessons[lid].done; S.lessons[lid] = { done: !was, t: now() }; if (!was) bump('l'); save(); render(); if (!was) toast('レッスン完了！'); break; }
