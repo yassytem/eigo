@@ -2,7 +2,7 @@
 /* =========================================================
    英語学習ダッシュボード  (offline-first PWA + GitHub Gist sync)
    ========================================================= */
-const APP_VERSION = 'v16（覚え方・絞り込み連番）';
+const APP_VERSION = 'v17（連続再生中は画面を消さない）';
 const KEY = 'eigo001', PKEY = 'eigo001_prefs', SKEY = 'eigo001_sync';
 const GIST_FILE = 'eigo001-progress.json';
 // 内部キーは以前のまま（自信ゼロ→自信ゼロ、忘れそう→おそらく、習得→覚えた に自動で引き継がれる）
@@ -339,6 +339,29 @@ function keepAwakeOn() {
     keepNode = src;
   } catch (e) { console.warn(e); }
 }
+/* 自動再生中は画面を消さない（Screen Wake Lock）
+   スマホは画面が消えるとブラウザの読み上げが止まり、そのまま再生が止まってしまう。
+   ロックは画面を切り替えると自動で外れるので、戻ってきたら取り直す */
+let wakeLock = null;
+async function screenOn() {
+  try {
+    if (!('wakeLock' in navigator) || wakeLock || document.visibilityState !== 'visible') return;
+    wakeLock = await navigator.wakeLock.request('screen');
+    wakeLock.addEventListener('release', () => { wakeLock = null; });
+    if (!AP) screenOff(); // 取得中に停止された場合
+  } catch (e) { console.warn('wakeLock', e); }
+}
+function screenOff() {
+  const l = wakeLock; wakeLock = null;
+  if (l) l.release().catch(() => { });
+}
+// 画面が消えた・アプリを切り替えた後に戻ってきたら、今の単語から再生し直す
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || !AP) return;
+  screenOn(); keepAwakeOn();
+  AP.token = ++apSeq; speechSynthesis.cancel();
+  setTimeout(() => { if (AP) apRun(AP.token); }, 300);
+});
 function keepAwakeOff() {
   try { if (keepNode) { keepNode.stop(); keepNode.disconnect(); } } catch { }
   keepNode = null;
@@ -353,6 +376,7 @@ function apStart() {
   AP = { list, i: apStartIndex(list), token: ++apSeq };
   speechSynthesis.cancel();
   keepAwakeOn(); // ボタンを押した瞬間（ユーザー操作中）に起動しないと iPhone では鳴らせない
+  screenOn();    // 再生中は画面を消さない（画面が消えると読み上げが止まるため）
   apBar(); apRun(AP.token);
 }
 // どこから再生するか
@@ -379,7 +403,7 @@ function apStartIndex(list) {
 function apStop() {
   if (!AP) return;
   if (AP.list[AP.i]) apLastId = AP.list[AP.i].id;
-  AP = null; speechSynthesis.cancel(); keepAwakeOff();
+  AP = null; speechSynthesis.cancel(); keepAwakeOff(); screenOff();
   app.querySelectorAll('.wcard.playing').forEach(c => c.classList.remove('playing'));
   const b = $('#apbar'); if (b) b.remove();
   const btn = $('#apbtn'); if (btn) { btn.textContent = '▶ 自動再生'; btn.classList.remove('primary'); }
