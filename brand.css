@@ -59,10 +59,12 @@ body.yx-top .door .small{color:rgba(255,255,255,.92);font-size:12.5px;font-weigh
 body.yx-top .door .big + h3 + .small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:.85}
 body.yx-top .door .meter{height:8px;border-radius:4px;background:rgba(0,0,0,.25);margin-top:4px;box-shadow:inset 0 1px 2px rgba(0,0,0,.25)}
 body.yx-top .door .meter i{background:linear-gradient(90deg,#fff,var(--yx-kin));border-radius:4px}
-body.yx-top .door:nth-child(2){--c1:#ff8a6b;--c2:#e2483d;--c3:#8f1d16}
-body.yx-top .door:nth-child(3){--c1:#b3b9d1;--c2:#7a819e;--c3:#474c63}
-body.yx-top .door:nth-child(4){--c1:#ffc94d;--c2:#f08c0f;--c3:#9a5200}
-body.yx-top .door:nth-child(5){--c1:#3fd0b6;--c2:#0f9f86;--c3:#0a5c4e}
+body.yx-top .door:nth-child(3){--c1:#ff8a6b;--c2:#e2483d;--c3:#8f1d16}
+body.yx-top .door:nth-child(4){--c1:#b3b9d1;--c2:#7a819e;--c3:#474c63}
+body.yx-top .door:nth-child(5){--c1:#ffc94d;--c2:#f08c0f;--c3:#9a5200}
+body.yx-top .door.basic{--c1:#3fd0b6;--c2:#0f9f86;--c3:#0a5c4e}
+.door.basic{grid-column:1/-1}
+body.yx-top .door.basic .big,body.yx-top .door.basic .kb{font-weight:900} /* 「基礎」は飾りフォントに入っていないので太字で合わせる */
 body.yx-top .door.soon{opacity:1}
 body.yx-top .door.osaru .big{font-size:34px}
 
@@ -110,3 +112,47 @@ body.yx-top .door.osaru .big{font-size:34px}
 .whead .wword{flex-shrink:0;max-width:none}
 .whead .wipa{min-width:0;flex:1 1 0}
 @media (max-width:560px){ .ill-btn.on::before{content:none} }
+/* 自動再生の間隔（秒） */
+.apgap{display:inline-flex;align-items:center;gap:3px;flex:none;font-size:13px;font-weight:700;color:var(--text2);white-space:nowrap}
+.apgap input{width:50px;padding:5px 4px;text-align:center;font:inherit;font-size:14px;border:1px solid var(--line);border-radius:8px;background:var(--surface2);color:var(--text)}
+@media (max-width:560px){ .apgap{font-size:12px;gap:2px} .apgap input{width:38px;padding:5px 2px} .frow input[type=search]{min-width:64px;padding:5px 8px} }
+
+/* ---- 覚え方：ボタン（ある＝色付き・立体／ない＝グレー）とポップアップ ---- */
+.mn-btn{flex:none;border:0;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:800;line-height:1.5;
+  background:var(--surface2);color:var(--text3);box-shadow:inset 0 0 0 1px var(--line);cursor:pointer;white-space:nowrap}
+.mn-btn.on{color:#fff;background:linear-gradient(180deg,#5fd08a,#1f9d55);box-shadow:0 3px 0 #146b39,inset 0 1px 0 rgba(255,255,255,.45);
+  text-shadow:0 1px 0 rgba(0,0,0,.2)}
+.mn-btn.on::before{content:"💡 ";}
+.mn-btn.on:active{transform:translateY(2px);box-shadow:0 1px 0 #146b39}
+.sheet-body h3 .mn-btn{vertical-align:middle;margin:0 4px 0 0}
+@media (max-width:560px){ .mn-btn{padding:3px 8px;font-size:11px} .mn-btn.on::before{content:none} }
+.mnp h4{margin:16px 0 6px;font-size:14px;color:var(--text2)}
+.mn-main{margin-top:12px;padding:12px 14px;border-radius:12px;background:#eafaf0;border:2px solid #5fd08a}
+.mn-g{font-size:17px;font-weight:800;line-height:1.5;color:#11643a}
+.mn-s{margin-top:4px;font-size:14px;color:var(--text2)}
+.mn-alt,.mn-pts{margin:0;padding-left:20px}
+.mn-alt li,.mn-pts li{margin:4px 0;line-height:1.55}
+.mnp p{line-height:1.6;margin:0}
+@media (prefers-color-scheme:dark){ .mn-main{background:#123222;border-color:#2f8a55} .mn-g{color:#8fe3b0} }
+
+/* ---- 基本の訳（単語帳に載っていない代表的な訳）と基礎クラスの印 ---- */
+.wja2{margin-top:3px;font-size:14px;font-weight:600;color:#b45309;line-height:1.5}
+.ja2lbl{display:inline-block;margin-right:6px;padding:0 6px;border-radius:6px;font-size:11px;font-weight:800;
+  color:#fff;background:#f59e0b;vertical-align:1px}
+.lvtag{display:inline-block;margin-left:6px;padding:0 6px;border-radius:6px;font-size:10.5px;font-weight:800;
+  color:#0f766e;background:#ccfbf1;vertical-align:1px}
+@media (prefers-color-scheme:dark){ .wja2{color:#fbbf24} .ja2lbl{background:#b45309} .lvtag{color:#5eead4;background:#134e4a} }
+
+/* ---- 進捗管理：基礎単語と単語を分ける見出し ---- */
+.psec{margin:18px 2px 8px;font-size:17px}
+.tiles.t5{grid-template-columns:repeat(5,1fr)}
+@media (max-width:900px){ .tiles.t5{grid-template-columns:repeat(2,1fr)} .tiles.t5 .tile:last-child{grid-column:1/-1} }
+
+/* ---- 絞り込み連番（カード右上）と SET ボタン ---- */
+.wtop{display:flex;align-items:flex-start;gap:8px;margin-bottom:2px}
+.wtop .wmeta{flex:1;margin-bottom:0}
+.seqno{flex:none;min-width:26px;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:800;text-align:center;
+  font-variant-numeric:tabular-nums;background:var(--surface2);color:var(--text3);box-shadow:inset 0 0 0 1px var(--line)}
+.seqno.set{background:var(--primary);color:#fff;box-shadow:none;font-size:13px}
+.seqrow .seqinfo{font-size:12.5px;color:var(--text2);white-space:nowrap}
+.seqrow .seqinfo b{color:var(--primary);font-size:14px}

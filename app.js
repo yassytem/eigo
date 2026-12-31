@@ -2,7 +2,7 @@
 /* =========================================================
    英語学習ダッシュボード  (offline-first PWA + GitHub Gist sync)
    ========================================================= */
-const APP_VERSION = 'v17（連続再生中は画面を消さない）';
+const APP_VERSION = 'v18（基：基礎単語）';
 const KEY = 'eigo001', PKEY = 'eigo001_prefs', SKEY = 'eigo001_sync';
 const GIST_FILE = 'eigo001-progress.json';
 // 内部キーは以前のまま（自信ゼロ→自信ゼロ、忘れそう→おそらく、習得→覚えた に自動で引き継がれる）
@@ -40,6 +40,8 @@ P.src = P.src || { reg: 1, add: 1 };
 P.pos = P.pos || { '動': 1, '名': 1, '形': 1, '副': 1, other: 1 };
 P.day = P.day || '';
 P.lv = P.lv || { b: 1, a: 1 }; // レベル：b=基礎（ターゲット1900レベル） a=それ以外
+// 基：基礎単語の絞り込み（A：単語とは別に覚えておく）
+P.bf = P.bf || { st: Object.fromEntries(STATUSES.map(s => [s.k, 1])), pos: { '動': 1, '名': 1, '形': 1, '副': 1, other: 1 }, lv: { A1: 1, A2: 1 } };
 P.xst = P.xst || {};
 for (const s of STATUSES) if (P.xst[s.k] === undefined) P.xst[s.k] = 1;
 P.rate = P.rate || 0.9;
@@ -64,6 +66,14 @@ function bump(field, n = 1) {
 }
 const statusOf = id => (S.words[id] && S.words[id].st) || 'new';
 
+/* ---------- 基：基礎単語（data/basic.js。CEFR A1・A2 のうち A：単語にない語） ----------
+   A：単語とは一覧も進捗も別。状態は S.words に id「b_…」で入るので、同期はそのまま効く */
+const BASICS = (window.BASIC_WORDS || []).map((w, i) => ({ ipa: '', ety: '', ex: '', exJa: '', kana: '', adv: [], ...w, ...((window.BASIC_EXTRA || {})[w.id] || {}), basic: true, bi: i + 1, day: Math.floor(i / 16) + 1 }));
+const BITEMS = {}, BMAP = {};
+for (const w of BASICS) { BITEMS[w.id] = w; for (const k of [w.w, ...(w.v || '').split('／')]) if (k && !BMAP[k.toLowerCase()]) BMAP[k.toLowerCase()] = w; }
+const isBasicPage = () => parseHash().sub === 'basic';
+const FS = () => isBasicPage() ? P.bf : P; // 今の一覧の絞り込み設定
+
 /* ---------- dictionary helpers ---------- */
 // 非公開の単語データ（Gistに置く。公開リポジトリには入れない）
 let MY = load(MKEY, null); // {version, updated, words:[...]}
@@ -76,7 +86,7 @@ function setupWords() {
   // 非公開データに同じ単語があれば、そっちを優先
   BASE_WORDS = mine.concat((window.WORDS || []).filter(w => !mineSet.has(w.w.toLowerCase())).map(w => XT[w.id] ? { ...w, ...XT[w.id] } : w));
   GLOSS = {}; WMAP = {};
-  for (const w of BASE_WORDS) for (const a of (w.adv || [])) GLOSS[a.w.toLowerCase()] = a;
+  for (const w of BASE_WORDS.concat(BASICS)) for (const a of (w.adv || [])) GLOSS[a.w.toLowerCase()] = a;
   for (const g of GRAMMAR) for (const e of g.examples) for (const a of (e.adv || [])) GLOSS[a.w.toLowerCase()] = a;
   for (const w of BASE_WORDS) WMAP[w.w.toLowerCase()] = w;
 }
@@ -115,7 +125,7 @@ function setOsaru(data, fromRemote) {
   if (!fromRemote) { SY.osaruDirty = 1; saveSY(); }
   setupOsaru();
 }
-const findWord = id => OITEMS[id] || allWords().find(x => x.id === id);
+const findWord = id => OITEMS[id] || BITEMS[id] || allWords().find(x => x.id === id);
 
 // 例文解説（キクタン分は非公開：Gistに置く。量が多いので端末内は IndexedDB に保存）
 const EXPLAIN_FILE = 'eigo001-explain.json';
@@ -175,6 +185,7 @@ function lookup(w) {
   for (const c of lemmas(w)) {
     if (WMAP[c]) return { type: 'reg', e: WMAP[c], base: c };
     const cu = customByWord(c); if (cu) return { type: 'add', e: cu, base: c };
+    if (BMAP[c]) return { type: 'basic', e: BMAP[c], base: c };
   }
   for (const c of lemmas(w)) if (GLOSS[c]) return { type: 'gloss', e: GLOSS[c], base: c };
   return null;
@@ -271,7 +282,7 @@ function render() {
   document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === r.tab));
   if (r.tab === 'progress') return renderProgress();
   if (r.sub === 'osaru') return renderOsaru(r.parts.slice(2));
-  if (r.sub === 'words') return renderWords();
+  if (r.sub === 'words' || r.sub === 'basic') return renderWords();
   if (r.sub === 'grammar') return r.id ? renderLesson(r.id) : renderGrammar();
   if (r.sub === 'speaking') return renderSoon();
   renderEntrance();
@@ -279,7 +290,7 @@ function render() {
 let lastList = '';
 window.addEventListener('hashchange', () => {
   apStop();
-  const r = parseHash(), list = r.sub === 'words' ? 'words' : (curCardCourse() ? 'o:' + r.parts[2] : '');
+  const r = parseHash(), list = r.sub === 'words' || r.sub === 'basic' ? r.sub : (curCardCourse() ? 'o:' + r.parts[2] : '');
   if (list && list !== lastList) query = ''; // 単語帳を切り替えたら検索語をリセット
   if (list) lastList = list;
   render(); window.scrollTo(0, 0);
@@ -296,6 +307,7 @@ let AP = null, apSeq = 0; // AP = { list, i, token }。tokenは再生ごとに�
 const wait = ms => new Promise(r => setTimeout(r, ms));
 function cleanJa(s) {
   return String(s || '')
+    .replace(/（[動名形副代前接限助数間不]）/g, '').replace(/／/g, '、')  // 品詞の印
     .replace(/\d+\.\s*/g, '')                          // 1. 2.
     .replace(/[（(][^）)]*[A-Za-z][^）)]*[）)]/g, '')   // （⇔fail）（to ...）など英字入りの括弧
     .replace(/～/g, '').replace(/［/g, '、').replace(/］/g, '')
@@ -462,7 +474,12 @@ function renderEntrance() {
   const ws = allWords(), done = ws.filter(w => isLearned(statusOf(w.id))).length;
   const gd = GRAMMAR.filter(g => S.lessons[g.id] && S.lessons[g.id].done).length;
   const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
+  const bd = BASICS.filter(w => isLearned(statusOf(w.id))).length;
   app.innerHTML = `<div class="entrance">
+    <button class="door basic" data-go="study/basic"><div class="big">基</div><h3><span class="kb">基礎</span>単語</h3>
+      <div class="muted small">中学〜高校はじめのレベル（CEFR A1・A2） ・ A：単語にない語</div>
+      <div class="muted small">覚えた以上 ${bd} / ${BASICS.length} 語（${pct(bd, BASICS.length)}%）</div>
+      <div class="meter"><i style="width:${pct(bd, BASICS.length)}%"></i></div></button>
     <button class="door" data-go="study/words"><div class="big">A</div><h3>単語</h3>
       <div class="muted small">Basic 4000語レベル ・ 発音／音声／語源／例文</div>
       <div class="muted small">覚えた以上 ${done} / ${ws.length} 語（${pct(done, ws.length)}%）</div>
@@ -510,6 +527,9 @@ function filteredWords() {
   const oc = curCardCourse();
   if (oc) return osaruItems(oc.id).filter(w => P.st[statusOf(w.id)] &&
     (!q || (nq ? (w.oi >= Math.min(nq.min, nq.max) && w.oi <= Math.max(nq.min, nq.max)) : (w.w.toLowerCase().includes(q) || (w.ja || '').includes(q)))));
+  if (isBasicPage()) { const f = P.bf; return BASICS.filter(w => f.st[statusOf(w.id)] && f.lv[w.lv] && (!f.day || String(w.day) === f.day) && w.pos.split('・').some(p => f.pos[posKey(p)]) &&
+    (!q || (nq ? (w.bi >= Math.min(nq.min, nq.max) && w.bi <= Math.max(nq.min, nq.max))
+                : (w.w.toLowerCase().includes(q) || (w.v || '').toLowerCase().includes(q) || w.ja.includes(q))))); }
   return allWords().filter(w => P.st[statusOf(w.id)] && P.src[w.added ? 'add' : 'reg'] && P.pos[posKey(w.pos)] && P.lv[w.t19 ? 'b' : 'a'] &&
     (!P.day || String(w.day) === P.day) &&
     (!q || (nq ? (w.no && w.no >= Math.min(nq.min, nq.max) && w.no <= Math.max(nq.min, nq.max))
@@ -527,7 +547,7 @@ const ja2HTML = w => w && w.ja2 ? `<div class="wja2"><span class="ja2lbl">基本
    mn = { g:こじつけ, s:場面, alt:[[こじつけ,場面],...], best:イチオシ・語源, ex:[英文,訳], pts:[ポイント,...] } */
 const getMn = w => (w && w.mn && w.mn.g) ? w.mn : null;
 function mnBtn(w) {
-  if (!w || w.osaru) return '';
+  if (!w || w.osaru || w.basic) return '';
   const on = !!getMn(w);
   return `<button class="mn-btn ${on ? 'on' : ''}" data-act="mn" data-mid="${esc(w.id)}" title="${on ? '覚え方を見る' : '覚え方はまだない'}">覚え方</button>`;
 }
@@ -553,7 +573,7 @@ function openMn(id) {
    SET中 ：SETを押した瞬間の並びで番号を固定（状態を変えて一覧から消えても、残りの番号は変わらない）
    単語帳ごと（A単語／おさるの各単語帳）に端末内で保存 */
 P.seq = P.seq || {};
-const seqKey = () => { const oc = curCardCourse(); return oc ? 'o:' + oc.id : 'words'; };
+const seqKey = () => { const oc = curCardCourse(); return oc ? 'o:' + oc.id : isBasicPage() ? 'basic' : 'words'; };
 let SEQNO = new Map(), SEQSET = false;
 function seqToggle() {
   const k = seqKey();
@@ -570,6 +590,7 @@ function wordCard(w) {
   const f = P.fields, st = statusOf(w.id), n = SEQNO.get(w.id);
   const lvTag = w.t19 ? `<span class="lvtag" title="基礎クラス（ターゲット1900レベル）">基礎</span>` : '';
   const meta = w.no ? `No.${String(w.no).padStart(5, '0')}${w.dayLabel ? ` ・ ${esc(w.dayLabel)}` : ''}${lvTag}`
+             : w.basic ? `No.${String(w.bi).padStart(5, '0')} ・ Day ${w.day} ・ ${w.lv}${w.v ? ` ・ 別の書き方：${esc(w.v)}` : ''}`
              : w.osaru ? `No.${w.oi}${w.group ? ` ・ ${esc(w.group)}` : ''}` : lvTag;
   return `<article class="card wcard ${isLearned(st) ? 'done' : ''}" data-id="${esc(w.id)}">
    ${meta || n ? `<div class="wtop"><span class="wmeta">${meta}</span>${n ? `<span class="seqno ${SEQSET ? 'set' : ''}" title="${SEQSET ? '絞り込み連番（SET中）' : '絞り込み連番'}">${n}</span>` : ''}</div>` : ''}
@@ -590,29 +611,31 @@ function wordCard(w) {
 }
 function dayOptions() {
   const m = new Map();
-  for (const w of BASE_WORDS) if (w.day && !m.has(w.day)) m.set(w.day, w.dayLabel || `Day ${w.day}`);
+  for (const w of isBasicPage() ? BASICS : BASE_WORDS) if (w.day && !m.has(w.day)) m.set(w.day, w.dayLabel || `Day ${w.day}`);
   return [...m.entries()].sort((a, b) => a[0] - b[0]);
 }
 function renderWords(oc) {
   const chk = (k, l) => `<label class="chk"><input type="checkbox" data-act="fld" data-k="${k}" ${P.fields[k] ? 'checked' : ''}>${l}</label>`;
+  const bs = !oc && isBasicPage(), F = FS(); // bs=基：基礎単語
   const fl = oc ? FIELDS.map(f => f.k === 'ety' ? { ...f, l: 'コア' } : f) : FIELDS;
   app.innerHTML = `
   ${oc ? `<div class="crumb"><button class="icon-btn" data-go="study/osaru">←</button><h2>${oc.icon} ${esc(oc.title)}</h2></div>
     ${osaruSetsHTML(oc)}`
-  : `<div class="crumb"><button class="icon-btn" data-go="study">←</button><h2>A：単語</h2>
+  : `<div class="crumb"><button class="icon-btn" data-go="study">←</button><h2>${bs ? '基：基礎単語' : 'A：単語'}</h2>
     <span style="margin-left:auto" class="row">
       <button class="btn sm pc-only" data-act="xlsx" title="今の絞り込み結果を Excel で保存">⤓ Excel出力</button>
-      <button class="btn sm" data-act="bulk">＋ まとめて追加</button>
+      ${bs ? '' : '<button class="btn sm" data-act="bulk">＋ まとめて追加</button>'}
     </span></div>`}
   <div class="filterbar collapsed" id="fbar">
     <div class="frow"><span class="lbl">表示項目</span>${fl.map(f => chk(f.k, f.l)).join('')}</div>
-    ${oc ? '' : `<div class="frow"><span class="lbl">品詞</span>${POS_CHIPS.map(p => `<button class="chip ${P.pos[p.k] ? 'on' : ''}" data-act="posf" data-k="${p.k}">${p.l}</button>`).join('')}
-      ${dayOptions().length ? `<select id="dayf" class="daysel"><option value="">Day：すべて</option>${dayOptions().map(([d, l]) => `<option value="${d}" ${P.day === String(d) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>` : ''}</div>`}
-    <div class="frow opt"><span class="lbl">状態</span>${STATUSES.map(s => `<button class="chip ${P.st[s.k] ? 'on' : ''}" data-act="stf" data-k="${s.k}">${s.l}</button>`).join('')}</div>
-    ${oc ? '' : `<div class="frow opt"><span class="lbl">レベル</span>
+    ${oc ? '' : `<div class="frow"><span class="lbl">品詞</span>${POS_CHIPS.map(p => `<button class="chip ${F.pos[p.k] ? 'on' : ''}" data-act="posf" data-k="${p.k}">${p.l}</button>`).join('')}
+      ${dayOptions().length ? `<select id="dayf" class="daysel"><option value="">Day：すべて</option>${dayOptions().map(([d, l]) => `<option value="${d}" ${F.day === String(d) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>` : ''}</div>`}
+    <div class="frow opt"><span class="lbl">状態</span>${STATUSES.map(s => `<button class="chip ${F.st[s.k] ? 'on' : ''}" data-act="stf" data-k="${s.k}">${s.l}</button>`).join('')}</div>
+    ${bs ? `<div class="frow opt"><span class="lbl">レベル</span>${['A1', 'A2'].map(k => `<button class="chip ${F.lv[k] ? 'on' : ''}" data-act="lvf" data-k="${k}">${k === 'A1' ? 'A1（やさしい）' : 'A2（少し上）'}</button>`).join('')}</div>` : ''}
+    ${oc || bs ? '' : `<div class="frow opt"><span class="lbl">レベル</span>
       <button class="chip ${P.lv.b ? 'on' : ''}" data-act="lvf" data-k="b">基礎（ターゲット1900）</button>
       <button class="chip ${P.lv.a ? 'on' : ''}" data-act="lvf" data-k="a">それ以外</button></div>`}
-    ${oc ? '' : `<div class="frow opt"><span class="lbl">種類</span>
+    ${oc || bs ? '' : `<div class="frow opt"><span class="lbl">種類</span>
       <button class="chip ${P.src.reg ? 'on' : ''}" data-act="srcf" data-k="reg">登録単語</button>
       <button class="chip ${P.src.add ? 'on' : ''}" data-act="srcf" data-k="add">追加単語</button></div>`}
     <div class="frow"><button class="btn sm ${AP ? 'primary' : ''}" id="apbtn" data-act="aptoggle" style="flex:none">${AP ? '■ 停止' : '▶ 自動再生'}</button>
@@ -621,14 +644,14 @@ function renderWords(oc) {
       <button class="btn sm ftoggle" data-act="fbar">絞り込み ▾</button><span class="fcount" id="fcount"></span></div>
     <div class="frow seqrow"><button class="btn sm seqbtn" id="seqbtn" data-act="seqset" title="今の絞り込み結果に連番を固定する／解除する">絞り込み連番SET</button><span class="seqinfo" id="seqinfo"></span></div>
   </div>
-  <div class="legend"><span><i style="background:var(--head)"></i>見出し語</span>
+  ${bs ? `<div class="legend"><span>例文の単語はタップで意味が見られる ・ 出典：『CEFR-J Wordlist Version 1.5』東京外国語大学 投野由紀夫研究室（日本語訳・例文は自作）</span></div>` : `<div class="legend"><span><i style="background:var(--head)"></i>見出し語</span>
     <span><i style="background:var(--adv-soft);border-bottom:2px dotted var(--adv)"></i>Basic超え（タップで解説）</span>
     <span><i style="border-bottom:2px solid var(--st-forget)"></i>追加済み</span>
-    <span>※例文の単語はどれでもタップで単語帳に追加できる</span></div>
+    <span>※例文の単語はどれでもタップで単語帳に追加できる</span></div>`}
   <div class="wlist" id="wlist"></div>`;
   $('#q').addEventListener('input', e => { query = e.target.value; renderWordList(); });
   $('#apgap').addEventListener('change', e => { P.gap = clampGap(e.target.value); e.target.value = P.gap; savePrefs(); });
-  const ds = $('#dayf'); if (ds) ds.addEventListener('change', e => { P.day = e.target.value; savePrefs(); renderWordList(); });
+  const ds = $('#dayf'); if (ds) ds.addEventListener('change', e => { FS().day = e.target.value; savePrefs(); renderWordList(); });
   renderWordList();
 }
 function renderWordList() {
@@ -657,14 +680,15 @@ function setStatus(id, st) {
   const prev = statusOf(id);
   if (prev === st) return;
   S.words[id] = { st, t: now() };
-  bump('w'); if (isLearned(st) && !isLearned(prev)) bump('m');
+  const b = BITEMS[id] ? 'b' : ''; // 基礎単語は bw・bm に分けて数える
+  bump(b + 'w'); if (isLearned(st) && !isLearned(prev)) bump(b + 'm');
   save();
 }
 // 見出し語タップ：日本語訳・例文・読み上げをポップアップで（日本語を隠している時の確認用）
 function openWordDetail(id) {
   const w = findWord(id); if (!w) return;
   openSheet(`<div data-wid="${esc(w.id)}">
-    ${w.no ? `<div class="wmeta">No.${String(w.no).padStart(5, '0')}${w.dayLabel ? ` ・ ${esc(w.dayLabel)}` : ''}</div>` : ''}
+    ${w.no ? `<div class="wmeta">No.${String(w.no).padStart(5, '0')}${w.dayLabel ? ` ・ ${esc(w.dayLabel)}` : ''}</div>` : w.basic ? `<div class="wmeta">基礎単語 No.${String(w.bi).padStart(5, '0')} ・ Day ${w.day} ・ ${w.lv}${w.v ? ` ・ 別の書き方：${esc(w.v)}` : ''}</div>` : ''}
     <h3>${esc(w.w)} <span class="wpos">${esc(w.pos)}</span> ${illBtn(w)}${mnBtn(w)}
       <button class="icon-btn" data-act="say" data-text="${esc(w.w)}">🔊</button></h3>
     ${w.ipa ? `<div class="wipa">${esc(w.ipa)}</div>` : ''}
@@ -1035,6 +1059,11 @@ function openWordSheet(word, ctx) {
     body += `<p><b>${esc(e.w)}</b> <span class="wpos">${esc(e.pos)}</span> <span class="wipa">${esc(e.ipa)}</span><br>${esc(e.ja)}</p>
       <p class="muted small">登録単語に収録済み（状態：${STATUSES.find(s => s.k === statusOf(e.id)).l}）</p>
       <div class="row"><button class="btn" data-act="jump" data-w="${esc(e.w)}">単語帳で見る</button></div>`;
+  } else if (hit && hit.type === 'basic') {
+    const e = hit.e;
+    body += `<p><b>${esc(e.w)}</b> <span class="wpos">${esc(e.pos)}</span><br>${esc(e.ja)}</p>
+      <p class="muted small">基礎単語に収録済み（状態：${STATUSES.find(s => s.k === statusOf(e.id)).l}）</p>
+      <div class="row"><button class="btn" data-act="jumpb" data-w="${esc(e.w)}">基礎単語で見る</button></div>`;
   } else if (hit && hit.type === 'add') {
     body += `<p>${esc(hit.e.ja || '（意味未入力）')}</p><p class="muted small">追加単語に登録済み</p>
       <div class="row"><button class="btn" data-act="editc" data-cid="${esc(hit.e.id)}">編集</button>
@@ -1080,9 +1109,9 @@ function openBulk() {
    ② 進捗管理
    ========================================================= */
 function dayTotals(d) {
-  const e = S.log[d] || {}, t = { w: 0, m: 0, l: 0, a: 0, q: 0, sec: 0 };
+  const e = S.log[d] || {}, t = { w: 0, m: 0, bw: 0, bm: 0, l: 0, a: 0, q: 0, sec: 0 };
   for (const dev of Object.values(e)) for (const k in t) t[k] += dev[k] || 0;
-  t.act = t.w + t.l + t.a + t.q;
+  t.act = t.w + t.bw + t.l + t.a + t.q;
   return t;
 }
 function streak() {
@@ -1117,12 +1146,28 @@ function donut(items, centerHtml, centerLabel) {
     <table class="dlegend">${items.map(x => `<tr><td><i style="background:${x.c}"></i>${esc(x.l)}</td><td>${x.v}語</td><td>${Math.round(x.v / total * 1000) / 10}%</td></tr>`).join('')}</table>
   </div>`;
 }
-function renderProgress() {
-  const ws = allWords();
+function countStatus(ws) {
   const cnt = Object.fromEntries(STATUSES.map(s => [s.k, 0]));
   ws.forEach(w => { const s = statusOf(w.id); cnt[s in cnt ? s : 'new']++; });
-  cnt.learned = cnt.done + cnt.perfect;
-  const checked = ws.length - cnt.new;
+  cnt.learned = cnt.done + cnt.perfect; cnt.total = ws.length; cnt.checked = ws.length - cnt.new;
+  return cnt;
+}
+// 円グラフ2つ（チェック済みの割合・チェック中の内訳）。A：単語と基：基礎単語で別々に出す
+function piesHTML(title, c) {
+  return `<h2 class="psec">${title}</h2>
+  <div class="pies">
+    <div class="card panel"><h3>① チェック済みの割合（全${c.total}語）</h3>
+      ${donut([{ k: 'checked', l: 'チェック済み', v: c.checked, c: 'var(--primary)' }, { k: 'none', l: '未チェック', v: c.new, c: 'var(--st-new)' }],
+        `${c.total ? Math.round(c.checked / c.total * 100) : 0}<small>%</small>`, 'チェック済み')}
+    </div>
+    <div class="card panel"><h3>② チェック中の内訳（${c.checked}語）</h3>
+      ${c.checked ? donut(MARKS.map(s => ({ k: s.k, l: s.l, v: c[s.k], c: `var(--st-${s.k})` })), `${c.checked}<small>語</small>`, 'チェック中')
+                : '<div class="empty">まだチェックした単語がない</div>'}
+    </div>
+  </div>`;
+}
+function renderProgress() {
+  const ws = allWords(), cnt = countStatus(ws), bc = countStatus(BASICS);
   const reg = BASE_WORDS.length, regDone = BASE_WORDS.filter(w => isLearned(statusOf(w.id))).length;
   const cus = customList(), cusDone = cus.filter(w => isLearned(statusOf(w.id))).length;
   const gram = GRAMMAR.filter(g => g.cat === '文法'), phr = GRAMMAR.filter(g => g.cat === 'フレーズ');
@@ -1132,46 +1177,41 @@ function renderProgress() {
   // 直近14日
   const days = [];
   for (let i = 13; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); days.push({ d: ymd(d), date: d, ...dayTotals(ymd(d)) }); }
-  const m14 = days.reduce((s, x) => s + x.m, 0), activeDays = days.filter(x => x.m > 0).length;
-  const remainW = ws.length - cnt.learned;
+  const forecastOf = (k, remainW) => {
+  const m14 = days.reduce((s, x) => s + x[k], 0);
   let forecast = 'まだ予測できるデータなし（単語を「覚えた」「完璧」にすると出る）';
   if (m14 > 0) {
     const perDay = m14 / 14, left = Math.ceil(remainW / perDay);
     const fd = new Date(); fd.setDate(fd.getDate() + left);
     forecast = remainW === 0 ? '単語は全部「覚えた」以上！' : `直近14日のペース（1日 ${perDay.toFixed(1)} 語）だと、残り ${remainW} 語は <b>約${left}日後（${fd.getMonth() + 1}/${fd.getDate()}）</b>に終わる見込み`;
   }
+  return forecast; };
   const logDays = Object.keys(S.log).concat(Object.keys(S.memo)).filter((v, i, a) => a.indexOf(v) === i).sort().reverse().slice(0, 30);
 
   app.innerHTML = `
-  <div class="tiles">
-    <div class="card tile"><div class="k">単語 覚えた以上</div><div class="v">${cnt.learned}<small> / ${ws.length}</small></div><div class="sub">${pct(cnt.learned, ws.length)}% 完了</div></div>
+  <div class="tiles t5">
+    <div class="card tile"><div class="k">基：基礎単語 覚えた以上</div><div class="v">${bc.learned}<small> / ${bc.total}</small></div><div class="sub">${pct(bc.learned, bc.total)}% 完了</div></div>
+    <div class="card tile"><div class="k">A：単語 覚えた以上</div><div class="v">${cnt.learned}<small> / ${ws.length}</small></div><div class="sub">${pct(cnt.learned, ws.length)}% 完了</div></div>
     <div class="card tile"><div class="k">文法・フレーズ 完了</div><div class="v">${ld(GRAMMAR)}<small> / ${GRAMMAR.length}</small></div><div class="sub">${pct(ld(GRAMMAR), GRAMMAR.length)}% 完了</div></div>
     <div class="card tile"><div class="k">連続学習</div><div class="v">${streak()}<small> 日</small></div><div class="sub">今日の分を含む</div></div>
-    <div class="card tile"><div class="k">今日の学習</div><div class="v">${Math.round(td.sec / 60)}<small> 分</small></div><div class="sub">単語 ${td.w} ・ 文法 ${td.l} ・ 問題 ${td.q} ・ 追加 ${td.a}</div></div>
+    <div class="card tile"><div class="k">今日の学習</div><div class="v">${Math.round(td.sec / 60)}<small> 分</small></div><div class="sub">基礎 ${td.bw} ・ 単語 ${td.w} ・ 文法 ${td.l} ・ 問題 ${td.q} ・ 追加 ${td.a}</div></div>
   </div>
-  <div class="pies">
-    <div class="card panel"><h3>① チェック済みの割合（全${ws.length}語）</h3>
-      ${donut([{ k: 'checked', l: 'チェック済み', v: checked, c: 'var(--primary)' }, { k: 'none', l: '未チェック', v: cnt.new, c: 'var(--st-new)' }],
-        `${pct(checked, ws.length)}<small>%</small>`, 'チェック済み')}
-    </div>
-    <div class="card panel"><h3>② チェック中の内訳（${checked}語）</h3>
-      ${checked ? donut(MARKS.map(s => ({ k: s.k, l: s.l, v: cnt[s.k], c: `var(--st-${s.k})` })), `${checked}<small>語</small>`, 'チェック中')
-                : '<div class="empty">まだチェックした単語がない</div>'}
-    </div>
-  </div>
+  ${piesHTML('基：基礎単語', bc)}
+  ${piesHTML('A：単語', cnt)}
   <div class="card panel"><h3>コンテンツ終了までの進捗</h3>
-    ${[['登録単語', regDone, reg], ['追加単語', cusDone, cus.length], ['文法', ld(gram), gram.length], ['フレーズ', ld(phr), phr.length],
+    ${[['基：基礎単語', bc.learned, bc.total], ['A：登録単語', regDone, reg], ['A：追加単語', cusDone, cus.length], ['文法', ld(gram), gram.length], ['フレーズ', ld(phr), phr.length],
       (() => { const xs = exqItems(); return ['例文からの文法', xs.filter(x => isLearned(x.st)).length, xs.length]; })(),
       ...OSARU_COURSES.filter(m => osaruCourse(m.id)).map(m => { const s = courseStats(m); return ['🐵' + m.title, s.done, s.total]; })].map(([n, a, b]) =>
       `<div class="prow"><span class="name">${n}</span><span class="bar"><i style="width:${pct(a, b)}%"></i></span><span class="val">${a} / ${b}（${pct(a, b)}%）</span></div>`).join('')}
-    <p class="small muted" style="margin:10px 0 0">📅 ${forecast}</p>
+    <p class="small muted" style="margin:10px 0 0">📅 <b>基：基礎単語</b>　${forecastOf('bm', bc.total - bc.learned)}</p>
+    <p class="small muted" style="margin:6px 0 0">📅 <b>A：単語</b>　${forecastOf('m', ws.length - cnt.learned)}</p>
   </div>
   <div class="card panel"><h3>直近14日の学習時間（分）</h3><div class="chart" id="chart"></div></div>
   <div class="card panel"><h3>今日のメモ（${today()}）</h3>
     <textarea class="memo-area" id="memo" placeholder="今日やったこと・気づき・覚えにくい単語など">${esc((S.memo[today()] || {}).text || '')}</textarea></div>
   <div class="card panel"><h3>学習記録（直近30日）</h3>
-    ${logDays.length ? `<div style="overflow-x:auto"><table class="log"><thead><tr><th>日付</th><th>時間</th><th>単語</th><th>習得</th><th>文法</th><th>問題</th><th>追加</th><th style="text-align:left">メモ</th></tr></thead><tbody>
-    ${logDays.map(d => { const t = dayTotals(d); return `<tr><td>${d.slice(5).replace('-', '/')}</td><td>${Math.round(t.sec / 60)}分</td><td>${t.w}</td><td>${t.m}</td><td>${t.l}</td><td>${t.q}</td><td>${t.a}</td><td class="memo">${esc((S.memo[d] || {}).text || '')}</td></tr>`; }).join('')}
+    ${logDays.length ? `<div style="overflow-x:auto"><table class="log"><thead><tr><th>日付</th><th>時間</th><th>基礎</th><th>基礎習得</th><th>単語</th><th>単語習得</th><th>文法</th><th>問題</th><th>追加</th><th style="text-align:left">メモ</th></tr></thead><tbody>
+    ${logDays.map(d => { const t = dayTotals(d); return `<tr><td>${d.slice(5).replace('-', '/')}</td><td>${Math.round(t.sec / 60)}分</td><td>${t.bw}</td><td>${t.bm}</td><td>${t.w}</td><td>${t.m}</td><td>${t.l}</td><td>${t.q}</td><td>${t.a}</td><td class="memo">${esc((S.memo[d] || {}).text || '')}</td></tr>`; }).join('')}
     </tbody></table></div>` : '<div class="empty">まだ記録なし。学習するとここに自動で溜まっていく</div>'}
   </div>
   <div class="card panel"><h3>データ</h3>
@@ -1203,7 +1243,7 @@ function drawChart(el, days) {
   const tip = $('.ctip', el);
   const show = (rect) => {
     const i = +rect.dataset.i, d = days[i], box = el.getBoundingClientRect(), rb = rect.getBoundingClientRect();
-    tip.innerHTML = `<b>${d.date.getMonth() + 1}/${d.date.getDate()}</b> ${vals[i]}分<br>単語 ${d.w}（習得 ${d.m}）・文法 ${d.l}・追加 ${d.a}`;
+    tip.innerHTML = `<b>${d.date.getMonth() + 1}/${d.date.getDate()}</b> ${vals[i]}分<br>基礎 ${d.bw}（習得 ${d.bm}）・単語 ${d.w}（習得 ${d.m}）・文法 ${d.l}・追加 ${d.a}`;
     const half = tip.offsetWidth / 2 + 4;
     tip.style.left = Math.min(box.width - half, Math.max(half, rb.left - box.left + rb.width / 2)) + 'px';
     tip.style.top = Math.max(52, (y(vals[i]) / H) * box.height) + 'px';
@@ -1371,7 +1411,7 @@ function exportData() {
 }
 /* ---------- Excel出力（今の絞り込み結果：No・英単語・品詞・日本語訳） ----------
    ライブラリなしで .xlsx（中身はXMLをZIPにまとめたもの）を作る */
-const POS_FULL = { '動': '動詞', '名': '名詞', '形': '形容詞', '副': '副詞', '前': '前置詞', '接': '接続詞', '代': '代名詞', '熟': '熟語' };
+const POS_FULL = { '動': '動詞', '名': '名詞', '形': '形容詞', '副': '副詞', '前': '前置詞', '接': '接続詞', '代': '代名詞', '熟': '熟語', '限': '限定詞', '助': '助動詞', '数': '数詞', '間': '間投詞', '不': '不定詞の to' };
 const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
 function crc32(b) { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC_T[(c ^ b[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
 function zipStore(files) { // 無圧縮ZIP
@@ -1416,10 +1456,11 @@ function makeXlsx(rows, widths) {
 function exportWordsXlsx() {
   const list = filteredWords();
   if (!list.length) return toast('出力する単語がない');
-  const rows = [['No', '英単語', '品詞', '日本語訳', '基本の訳', '基礎']].concat(list.map(w => [w.no || w.oi || '', w.w, POS_FULL[w.pos] || w.pos || '', w.ja || '', w.ja2 || '', w.t19 ? '基礎' : '']));
+  const rows = [['No', '英単語', '品詞', '日本語訳', '基本の訳', '基礎']].concat(list.map(w => [w.no || w.oi || w.bi || '', w.w, (w.pos || '').split('・').map(p => POS_FULL[p] || p).join('・'), w.ja || '', w.ja2 || '', w.basic ? w.lv : w.t19 ? '基礎' : '']));
+  if (isBasicPage()) rows[0][5] = 'レベル';
   const a = document.createElement('a');
   a.href = URL.createObjectURL(makeXlsx(rows, [8, 22, 10, 60, 40, 6]));
-  a.download = `単語リスト_${today()}_${list.length}語.xlsx`; a.click();
+  a.download = `${isBasicPage() ? '基礎' : ''}単語リスト_${today()}_${list.length}語.xlsx`; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   toast(`${list.length}語を Excel に出力した`);
 }
@@ -1480,13 +1521,13 @@ document.addEventListener('click', e => {
     case 'xst': setXst(a.dataset.key, a.dataset.st); break;
     case 'xstf': P.xst[a.dataset.k] = P.xst[a.dataset.k] ? 0 : 1; savePrefs(); a.classList.toggle('on'); renderExqList(); break;
     case 'xoff': exqToggle(a.dataset.key, false); pendingRender = false; renderExqList(); break;
-    case 'lvf': P.lv[a.dataset.k] = P.lv[a.dataset.k] ? 0 : 1; savePrefs(); a.classList.toggle('on'); renderWordList(); break;
-    case 'stf': P.st[a.dataset.k] = P.st[a.dataset.k] ? 0 : 1; savePrefs(); a.classList.toggle('on'); renderWordList(); break;
+    case 'lvf': FS().lv[a.dataset.k] = FS().lv[a.dataset.k] ? 0 : 1; savePrefs(); a.classList.toggle('on'); renderWordList(); break;
+    case 'stf': FS().st[a.dataset.k] = FS().st[a.dataset.k] ? 0 : 1; savePrefs(); a.classList.toggle('on'); renderWordList(); break;
     case 'aptoggle': if (AP) apStop(); else apStart(); break;
     case 'apstop': apStop(); break;
     case 'apnext': apGo(1); break;
     case 'apprev': apGo(-1); break;
-    case 'posf': P.pos[a.dataset.k] = P.pos[a.dataset.k] ? 0 : 1; savePrefs(); a.classList.toggle('on'); renderWordList(); break;
+    case 'posf': FS().pos[a.dataset.k] = FS().pos[a.dataset.k] ? 0 : 1; savePrefs(); a.classList.toggle('on'); renderWordList(); break;
     case 'srcf': P.src[a.dataset.k] = P.src[a.dataset.k] ? 0 : 1; savePrefs(); a.classList.toggle('on'); renderWordList(); break;
     case 'fbar': $('#fbar').classList.toggle('collapsed'); break;
     case 'bulk': openBulk(); break;
@@ -1505,6 +1546,8 @@ document.addEventListener('click', e => {
     case 'editc': openEditCustom(a.dataset.cid || id); break;
     case 'savec': { const c = S.custom[a.dataset.cid]; Object.assign(c, { w: $('#ew').value.trim() || c.w, ja: $('#eja').value, note: $('#enote').value, ex: $('#eex').value, t: now() }); save(); closeSheet(); render(); break; }
     case 'delc': if (confirm('この単語を削除する？')) { S.custom[a.dataset.cid] = { ...S.custom[a.dataset.cid], del: 1, t: now() }; save(); closeSheet(); render(); } break;
+    case 'jumpb': closeSheet(); query = a.dataset.w; lastList = 'basic'; P.bf = { st: Object.fromEntries(STATUSES.map(s => [s.k, 1])), pos: { '動': 1, '名': 1, '形': 1, '副': 1, other: 1 }, lv: { A1: 1, A2: 1 } };
+      if (isBasicPage()) renderWords(); else location.hash = 'study/basic'; break;
     case 'jump': closeSheet(); query = a.dataset.w; lastList = 'words'; P.st = Object.fromEntries(STATUSES.map(s => [s.k, 1])); P.src = { reg: 1, add: 1 }; P.pos = { '動': 1, '名': 1, '形': 1, '副': 1, other: 1 }; P.lv = { b: 1, a: 1 }; P.day = '';
       if (parseHash().sub === 'words') renderWords(); else location.hash = 'study/words'; break;
     case 'chunk': P.chunk = !P.chunk; savePrefs(); render(); break;

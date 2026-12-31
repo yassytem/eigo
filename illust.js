@@ -16,7 +16,7 @@ const illHas = w => !!(w && w.no && ILL.items[String(w.no)]);
 
 // 単語カードの「イラスト」ボタン（ある＝色付き／ない＝グレー）
 function illBtn(w) {
-  if (!w || w.osaru) return '';
+  if (!w || w.osaru || w.basic) return '';
   const on = illHas(w);
   return `<button class="ill-btn ${on ? 'on' : ''}" data-act="ill" data-no="${w.no || ''}" title="${on ? 'イラストを見る' : 'イラストはまだない'}">イラスト</button>`;
 }
