@@ -154,5 +154,7 @@ body.yx-top .door.osaru .big{font-size:34px}
 .seqno{flex:none;min-width:26px;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:800;text-align:center;
   font-variant-numeric:tabular-nums;background:var(--surface2);color:var(--text3);box-shadow:inset 0 0 0 1px var(--line)}
 .seqno.set{background:var(--primary);color:#fff;box-shadow:none;font-size:13px}
+.filterbar .frow.seqrow{flex-wrap:wrap}
+.seqrow .seqonly.off{opacity:.45;cursor:not-allowed}
 .seqrow .seqinfo{font-size:12.5px;color:var(--text2);white-space:nowrap}
 .seqrow .seqinfo b{color:var(--primary);font-size:14px}

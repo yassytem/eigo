@@ -2,7 +2,7 @@
 /* =========================================================
    英語学習ダッシュボード  (offline-first PWA + GitHub Gist sync)
    ========================================================= */
-const APP_VERSION = 'v18（基：基礎単語）';
+const APP_VERSION = 'v19（SET番号だけ表示）';
 const KEY = 'eigo001', PKEY = 'eigo001_prefs', SKEY = 'eigo001_sync';
 const GIST_FILE = 'eigo001-progress.json';
 // 内部キーは以前のまま（自信ゼロ→自信ゼロ、忘れそう→おそらく、習得→覚えた に自動で引き継がれる）
@@ -521,7 +521,12 @@ function curCardCourse() {
   const m = OSARU_COURSES.find(c => c.id === r.parts[2] && c.type === 'cards');
   return m && !r.parts[3] ? m : null;
 }
+// 「SET番号つきだけ」にチェックがあれば、ほかの絞り込みに加えて SET した単語だけに絞る
 function filteredWords() {
+  const list = baseFilteredWords(), set = seqOnly() && new Set(P.seq[seqKey()]);
+  return set ? list.filter(w => set.has(w.id)) : list;
+}
+function baseFilteredWords() {
   const q = query.trim().toLowerCase();
   const nq = q ? parseNoQuery(q) : null;
   const oc = curCardCourse();
@@ -573,11 +578,13 @@ function openMn(id) {
    SET中 ：SETを押した瞬間の並びで番号を固定（状態を変えて一覧から消えても、残りの番号は変わらない）
    単語帳ごと（A単語／おさるの各単語帳）に端末内で保存 */
 P.seq = P.seq || {};
+P.seqOnly = P.seqOnly || {}; // SET番号つきだけ表示（単語帳ごと）
+const seqOnly = () => !!(P.seq[seqKey()] && P.seqOnly[seqKey()]);
 const seqKey = () => { const oc = curCardCourse(); return oc ? 'o:' + oc.id : isBasicPage() ? 'basic' : 'words'; };
 let SEQNO = new Map(), SEQSET = false;
 function seqToggle() {
   const k = seqKey();
-  if (P.seq[k]) { delete P.seq[k]; toast('連番のSETを解除した'); }
+  if (P.seq[k]) { delete P.seq[k]; delete P.seqOnly[k]; toast('連番のSETを解除した'); }
   else {
     const ids = filteredWords().map(w => w.id);
     if (!ids.length) return toast('SETする単語がない');
@@ -642,7 +649,7 @@ function renderWords(oc) {
       <label class="apgap" title="自動再生の間隔（秒）"><input type="number" id="apgap" min="0" max="30" step="0.5" inputmode="decimal" value="${P.gap}">秒</label>
       <input type="search" id="q" placeholder="${oc ? '単語・意味・No（例 1～10）' : '単語・意味・No（例 200～300）'}" value="${esc(query)}">
       <button class="btn sm ftoggle" data-act="fbar">絞り込み ▾</button><span class="fcount" id="fcount"></span></div>
-    <div class="frow seqrow"><button class="btn sm seqbtn" id="seqbtn" data-act="seqset" title="今の絞り込み結果に連番を固定する／解除する">絞り込み連番SET</button><span class="seqinfo" id="seqinfo"></span></div>
+    <div class="frow seqrow"><button class="btn sm seqbtn" id="seqbtn" data-act="seqset" title="今の絞り込み結果に連番を固定する／解除する">絞り込み連番SET</button><label class="chk seqonly" title="SET番号がついた単語だけを表示する"><input type="checkbox" id="seqonly" data-act="seqonly">SET番号つきだけ</label><span class="seqinfo" id="seqinfo"></span></div>
   </div>
   ${bs ? `<div class="legend"><span>例文の単語はタップで意味が見られる ・ 出典：『CEFR-J Wordlist Version 1.5』東京外国語大学 投野由紀夫研究室（日本語訳・例文は自作）</span></div>` : `<div class="legend"><span><i style="background:var(--head)"></i>見出し語</span>
     <span><i style="background:var(--adv-soft);border-bottom:2px dotted var(--adv)"></i>Basic超え（タップで解説）</span>
@@ -662,6 +669,8 @@ function renderWordList() {
   $('#fcount').textContent = `${list.length} 語`;
   const b = $('#seqbtn'), info = $('#seqinfo');
   if (b) { b.textContent = set ? 'SET解除' : '絞り込み連番SET'; b.classList.toggle('primary', !!set); }
+  const only = $('#seqonly');
+  if (only) { only.checked = seqOnly(); only.disabled = !set; only.parentElement.classList.toggle('off', !set); }
   if (info) {
     if (set) { const left = list.filter(w => SEQNO.has(w.id)).length;
       info.innerHTML = `SET <b>${set.length}</b>語 ・ 残り <b>${left}</b> ・ 移動済み <b>${set.length - left}</b>`; }
@@ -1513,6 +1522,7 @@ document.addEventListener('click', e => {
     case 'illclose': illClose(); break;
     case 'mn': openMn(a.dataset.mid); break;
     case 'seqset': seqToggle(); break;
+    case 'seqonly': P.seqOnly[seqKey()] = a.checked ? 1 : 0; savePrefs(); renderWordList(); break;
     case 'kana': a.closest('.exbox').querySelector('.kana').classList.toggle('hidden'); a.classList.toggle('primary'); break;
     case 'tr': a.parentElement.querySelector('.exja').classList.toggle('hidden'); break;
     case 'st': { const st = a.dataset.st; setStatus(id, statusOf(id) === st ? 'new' : st); refreshCard(id); break; }
@@ -1546,9 +1556,9 @@ document.addEventListener('click', e => {
     case 'editc': openEditCustom(a.dataset.cid || id); break;
     case 'savec': { const c = S.custom[a.dataset.cid]; Object.assign(c, { w: $('#ew').value.trim() || c.w, ja: $('#eja').value, note: $('#enote').value, ex: $('#eex').value, t: now() }); save(); closeSheet(); render(); break; }
     case 'delc': if (confirm('この単語を削除する？')) { S.custom[a.dataset.cid] = { ...S.custom[a.dataset.cid], del: 1, t: now() }; save(); closeSheet(); render(); } break;
-    case 'jumpb': closeSheet(); query = a.dataset.w; lastList = 'basic'; P.bf = { st: Object.fromEntries(STATUSES.map(s => [s.k, 1])), pos: { '動': 1, '名': 1, '形': 1, '副': 1, other: 1 }, lv: { A1: 1, A2: 1 } };
+    case 'jumpb': closeSheet(); query = a.dataset.w; lastList = 'basic'; P.seqOnly.basic = 0; P.bf = { st: Object.fromEntries(STATUSES.map(s => [s.k, 1])), pos: { '動': 1, '名': 1, '形': 1, '副': 1, other: 1 }, lv: { A1: 1, A2: 1 } };
       if (isBasicPage()) renderWords(); else location.hash = 'study/basic'; break;
-    case 'jump': closeSheet(); query = a.dataset.w; lastList = 'words'; P.st = Object.fromEntries(STATUSES.map(s => [s.k, 1])); P.src = { reg: 1, add: 1 }; P.pos = { '動': 1, '名': 1, '形': 1, '副': 1, other: 1 }; P.lv = { b: 1, a: 1 }; P.day = '';
+    case 'jump': closeSheet(); query = a.dataset.w; lastList = 'words'; P.seqOnly.words = 0; P.st = Object.fromEntries(STATUSES.map(s => [s.k, 1])); P.src = { reg: 1, add: 1 }; P.pos = { '動': 1, '名': 1, '形': 1, '副': 1, other: 1 }; P.lv = { b: 1, a: 1 }; P.day = '';
       if (parseHash().sub === 'words') renderWords(); else location.hash = 'study/words'; break;
     case 'chunk': P.chunk = !P.chunk; savePrefs(); render(); break;
     case 'ldone': { const lid = a.dataset.id, was = S.lessons[lid] && S.lessons[lid].done; S.lessons[lid] = { done: !was, t: now() }; if (!was) bump('l'); save(); render(); if (!was) toast('レッスン完了！'); break; }
